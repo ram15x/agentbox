@@ -7,7 +7,9 @@ it walks every JSON line, keeps the latest text blocks, and when it meets a tool
 the text seen since the previous tool use becomes that call's "why". Thinking blocks are skipped.
 Unknown formats simply yield nothing.
 """
+
 from __future__ import annotations
+
 import json
 from pathlib import Path
 
@@ -49,10 +51,15 @@ def extract(path: str | Path) -> dict[str, str]:
             continue
         role = None
         if isinstance(obj, dict):
-            role = obj.get("type") if obj.get("type") in ("user", "assistant") else (obj.get("message") or {}).get("role") \
-                if isinstance(obj.get("message"), dict) else None
+            role = (
+                obj.get("type")
+                if obj.get("type") in ("user", "assistant")
+                else (obj.get("message") or {}).get("role")
+                if isinstance(obj.get("message"), dict)
+                else None
+            )
         if role == "user":
-            pending = []          # a new user turn (or tool result) resets the explanation
+            pending = []  # a new user turn (or tool result) resets the explanation
         for b in _blocks(obj):
             if b.get("type") == "text":
                 if role != "user" and str(b.get("text", "")).strip():

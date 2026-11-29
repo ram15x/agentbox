@@ -61,3 +61,4 @@
 - HTTP hooks (Claude Code `type: "http"`) into `agentbox serve`: 3.1 ms vs 38 ms per event on Linux. Opt-in, because events are lost while the server is down. CSRF guard: required custom header (no CORS preflight is ever approved).
 - docs/ARCHITECTURE.md with component, data-model and sequence diagrams (rendered and checked with mermaid 11 before publishing).
 - (l) v0.5: 'why' per call from the agent transcript (read at report time, redacted, cached because agents delete transcripts); time slider showing how the final diff was built call by call. The transcript format is not a stable interface: parser is defensive and verified only against the documented/observed Claude Code shape.
+- (m) Code quality: tests split by area (6 files + helpers/conftest), ruff (lint + format) and mypy in CI, doctor moved to its own module (fixed loop-variable capture), mypy found a real crash in the diff parser (now tested), CI builds the wheel and runs it outside the source tree.

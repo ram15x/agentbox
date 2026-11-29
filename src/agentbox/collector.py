@@ -4,17 +4,21 @@ Rules: fast, silent, fail-open (always exit 0), local only, redact before storin
 Field names are read defensively because the exact payload per event is verified from real
 sessions (see `agentbox payloads`), not assumed.
 """
+
 from __future__ import annotations
+
 import hashlib
 import json
 import os
 import sys
 import time
 
+
 def _wants_state(event: str, tool) -> bool:
     if os.environ.get("AGENTBOX_STATE_SNAPSHOTS", "1") == "0":
         return False
     from .agents import wants_state
+
     return wants_state(event, tool)
 
 
@@ -28,8 +32,10 @@ def _first(d: dict, *keys):
 
 def record(payload: dict, home=None, now: float | None = None, attempts: int = 6, agent: str | None = None) -> None:
     import sqlite3
+
     from . import gitmeta
     from .agents import normalize
+
     payload = normalize(payload, agent)
     from .redact import redact
     from .store import connect
@@ -48,13 +54,22 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
         if known is None:
             root, head, branch = gitmeta.describe(cwd) if cwd else (None, None, None)
             dirty = gitmeta.is_dirty(root) if root else None
-            meta = (sid, cwd, root, ts, head, branch, None if dirty is None else int(dirty),
-                    1 if event == "SessionStart" else 0)
+            meta = (
+                sid,
+                cwd,
+                root,
+                ts,
+                head,
+                branch,
+                None if dirty is None else int(dirty),
+                1 if event == "SessionStart" else 0,
+            )
         head_end, snap, snap_base, snap_kind = None, None, None, None
         if known is not None and _wants_state(event, tool):
             row = con.execute("SELECT repo_root, head_start FROM sessions WHERE session_id=?", (sid,)).fetchone()
             if row and row["repo_root"] and row["head_start"]:
                 from .snapshot import take
+
                 snap_base, snap_kind = row["head_start"], ("prompt" if event == "UserPromptSubmit" else "tool")
                 snap = take(row["repo_root"], snap_base)
         if event in ("Stop", "SessionEnd"):
@@ -63,29 +78,39 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
             row = con.execute("SELECT repo_root, head_start FROM sessions WHERE session_id=?", (sid,)).fetchone()
             if row and row["repo_root"] and row["head_start"]:
                 from .snapshot import take
+
                 snap_base, snap_kind = row["head_start"], "stop"
                 snap = take(row["repo_root"], snap_base)
         for i in range(attempts):
             try:
                 con.execute("BEGIN IMMEDIATE")
-                cur = con.execute("INSERT INTO events(ts,session_id,event,tool_name,tool_use_id,agent_id,raw) VALUES(?,?,?,?,?,?,?)",
-                                  (ts, sid, event, tool, tuid, agent, raw))
+                cur = con.execute(
+                    "INSERT INTO events(ts,session_id,event,tool_name,tool_use_id,agent_id,raw) VALUES(?,?,?,?,?,?,?)",
+                    (ts, sid, event, tool, tuid, agent, raw),
+                )
                 event_id = cur.lastrowid
                 if meta is not None:
                     # OR IGNORE: two first events of one session can race; the loser must keep its event
-                    con.execute("INSERT OR IGNORE INTO sessions(session_id,cwd,repo_root,start_ts,head_start,branch_start,"
-                                "dirty_start,start_known,agent) VALUES(?,?,?,?,?,?,?,?,?)", meta + (payload["agent"],))
+                    con.execute(
+                        "INSERT OR IGNORE INTO sessions(session_id,cwd,repo_root,start_ts,head_start,branch_start,"
+                        "dirty_start,start_known,agent) VALUES(?,?,?,?,?,?,?,?,?)",
+                        meta + (payload["agent"],),
+                    )
                 if event == "SessionStart":
                     con.execute("UPDATE sessions SET start_known=1 WHERE session_id=?", (sid,))
                 if event in ("Stop", "SessionEnd"):
                     con.execute("UPDATE sessions SET end_ts=?, head_end=? WHERE session_id=?", (ts, head_end, sid))
                 if snap is not None:
                     digest = hashlib.sha1(snap).hexdigest()
-                    last = con.execute("SELECT digest FROM snapshots WHERE session_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+                    last = con.execute(
+                        "SELECT digest FROM snapshots WHERE session_id=? ORDER BY id DESC LIMIT 1", (sid,)
+                    ).fetchone()
                     # an unchanged state carries no information for tool/prompt snapshots; Stop always records
                     if snap_kind == "stop" or not last or last["digest"] != digest:
-                        con.execute("INSERT INTO snapshots(session_id,ts,base,data,event_id,kind,digest) VALUES(?,?,?,?,?,?,?)",
-                                    (sid, ts, snap_base, snap, event_id, snap_kind, digest))
+                        con.execute(
+                            "INSERT INTO snapshots(session_id,ts,base,data,event_id,kind,digest) VALUES(?,?,?,?,?,?,?)",
+                            (sid, ts, snap_base, snap, event_id, snap_kind, digest),
+                        )
                 con.execute("COMMIT")
                 return
             except sqlite3.OperationalError:

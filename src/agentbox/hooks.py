@@ -6,7 +6,9 @@ Formats (from each tool's hook documentation):
   gemini  .gemini/settings.json   {"hooks": {Event: [{"matcher"?, "hooks": [{"name","type","command","timeout"(ms)}]}]}}
   cursor  .cursor/hooks.json      {"version": 1, "hooks": {event: [{"command", "type", "timeout"}]}}
 """
+
 from __future__ import annotations
+
 import json
 import os
 import shutil
@@ -16,22 +18,50 @@ import time
 from pathlib import Path
 
 SPEC = {
-    "claude": {"file": (".claude", "settings.json"), "user": (".claude", "settings.json"),
-               "events": ["SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop",
-                          "SubagentStop"],
-               "tool_events": {"PostToolUse", "PostToolUseFailure"}},
-    "codex": {"file": (".codex", "hooks.json"), "user": (".codex", "hooks.json"),
-              "events": ["SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"],
-              "tool_events": {"PostToolUse"}},
-    "gemini": {"file": (".gemini", "settings.json"), "user": (".gemini", "settings.json"),
-               "events": ["SessionStart", "SessionEnd", "BeforeAgent", "AfterTool", "AfterAgent"],
-               "tool_events": {"AfterTool"}},
-    "cursor": {"file": (".cursor", "hooks.json"), "user": (".cursor", "hooks.json"),
-               "events": ["sessionStart", "sessionEnd", "beforeSubmitPrompt", "postToolUse", "postToolUseFailure",
-                          "afterFileEdit", "afterShellExecution", "stop", "subagentStop"],
-               "tool_events": set()},
+    "claude": {
+        "file": (".claude", "settings.json"),
+        "user": (".claude", "settings.json"),
+        "events": [
+            "SessionStart",
+            "SessionEnd",
+            "UserPromptSubmit",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "Stop",
+            "SubagentStop",
+        ],
+        "tool_events": {"PostToolUse", "PostToolUseFailure"},
+    },
+    "codex": {
+        "file": (".codex", "hooks.json"),
+        "user": (".codex", "hooks.json"),
+        "events": ["SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"],
+        "tool_events": {"PostToolUse"},
+    },
+    "gemini": {
+        "file": (".gemini", "settings.json"),
+        "user": (".gemini", "settings.json"),
+        "events": ["SessionStart", "SessionEnd", "BeforeAgent", "AfterTool", "AfterAgent"],
+        "tool_events": {"AfterTool"},
+    },
+    "cursor": {
+        "file": (".cursor", "hooks.json"),
+        "user": (".cursor", "hooks.json"),
+        "events": [
+            "sessionStart",
+            "sessionEnd",
+            "beforeSubmitPrompt",
+            "postToolUse",
+            "postToolUseFailure",
+            "afterFileEdit",
+            "afterShellExecution",
+            "stop",
+            "subagentStop",
+        ],
+        "tool_events": set(),
+    },
 }
-EVENTS = SPEC["claude"]["events"]          # kept for callers that mean Claude Code
+EVENTS = SPEC["claude"]["events"]  # kept for callers that mean Claude Code
 TOOL_EVENTS = SPEC["claude"]["tool_events"]
 
 
@@ -46,26 +76,38 @@ def is_ours(entry) -> bool:
 
 
 def http_entry(port: int = 8765, agent: str = "claude") -> dict:
-    return {"type": "http", "url": f"http://127.0.0.1:{port}/hook/{agent}", "headers": {"X-AgentBox": "1"}, "timeout": 10}
+    return {
+        "type": "http",
+        "url": f"http://127.0.0.1:{port}/hook/{agent}",
+        "headers": {"X-AgentBox": "1"},
+        "timeout": 10,
+    }
 
 
 def default_command(python: str | None = None, agent: str = "claude") -> str:
     py = python or sys.executable
     try:
-        importable = subprocess.run([py, "-c", "import agentbox"], capture_output=True, timeout=20,
-                                    cwd=str(Path.home()), env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-                                    ).returncode == 0
+        importable = (
+            subprocess.run(
+                [py, "-c", "import agentbox"],
+                capture_output=True,
+                timeout=20,
+                cwd=str(Path.home()),
+                env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.TimeoutExpired):
         importable = False
     suffix = "" if agent == "claude" else f" --agent {agent}"
     if importable:
         return f'"{py}" -m agentbox hook{suffix}'
-    shim = Path(__file__).resolve().parents[2] / "tools" / "hook.py"   # running from a source checkout
+    shim = Path(__file__).resolve().parents[2] / "tools" / "hook.py"  # running from a source checkout
     return f'"{py}" "{shim.as_posix()}"{suffix}'
 
 
-def _entry(agent: str, command) -> dict:
-    if isinstance(command, dict):      # a prepared HTTP hook entry
+def _entry(agent: str, command: str | dict) -> dict:
+    if isinstance(command, dict):  # a prepared HTTP hook entry
         return dict(command)
     if agent == "gemini":
         return {"name": "agentbox", "type": "command", "command": command, "timeout": 10000}
@@ -74,7 +116,7 @@ def _entry(agent: str, command) -> dict:
     return {"type": "command", "command": command, "timeout": 10}
 
 
-def merged(settings: dict, command: str, agent: str = "claude") -> dict:
+def merged(settings: dict, command: str | dict, agent: str = "claude") -> dict:
     spec = SPEC[agent]
     out = json.loads(json.dumps(settings))
     if agent == "cursor":
@@ -82,7 +124,7 @@ def merged(settings: dict, command: str, agent: str = "claude") -> dict:
     hooks = out.setdefault("hooks", {})
     for ev in spec["events"]:
         groups = hooks.setdefault(ev, [])
-        if agent == "cursor":       # flat list of entries
+        if agent == "cursor":  # flat list of entries
             groups[:] = [h for h in groups if not is_ours(h)]
             groups.append(_entry(agent, command))
             continue
@@ -149,7 +191,7 @@ def installed_events(settings: dict, agent: str = "claude") -> list[str]:
 
 
 def first_command(settings: dict, agent: str = "claude") -> str | None:
-    for ev, groups in (settings.get("hooks") or {}).items():
+    for _ev, groups in (settings.get("hooks") or {}).items():
         for g in groups:
             hs = [g] if agent == "cursor" else g.get("hooks", [])
             for h in hs:

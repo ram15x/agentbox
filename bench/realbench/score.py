@@ -15,7 +15,9 @@ Outcomes per added non-blank line:
   truth_base   blame says the line is unchanged since base (a move git's diff saw as add): excluded
   misaligned   line text differs between the two views: excluded (should not happen)
 """
+
 from __future__ import annotations
+
 import json
 import math
 import subprocess
@@ -40,8 +42,13 @@ def wilson(k, n, z=1.96):
 
 
 def sg(repo, *a):
-    return subprocess.run(["git", f"--git-dir={repo / '.git-truth'}", f"--work-tree={repo}", *a],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return subprocess.run(
+        ["git", f"--git-dir={repo / '.git-truth'}", f"--work-tree={repo}", *a],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
 
 
 def commits(repo):
@@ -104,13 +111,29 @@ def score_session(con, sid, repo, cmap):
         else:
             o = "false_claim"
         res[o] += 1
-        tk = (m.get("tool") or "?") if truth else ("outside agent" if m.get("kind") in ("external", "start") else "other")
+        tk = (
+            (m.get("tool") or "?")
+            if truth
+            else ("outside agent" if m.get("kind") in ("external", "start") else "other")
+        )
         by_tool[tk][o] += 1
         if o != "correct":
-            detail.append({"file": x.path, "line": x.line, "text": x.text[:100], "outcome": o,
-                           "truth": tk, "agentbox": tool_of_call.get(got) if got else None})
-    return {"counts": dict(res), "by_tool": {k: dict(c) for k, c in by_tool.items()}, "errors": detail[:40],
-            "source": v["source"]}, None
+            detail.append(
+                {
+                    "file": x.path,
+                    "line": x.line,
+                    "text": x.text[:100],
+                    "outcome": o,
+                    "truth": tk,
+                    "agentbox": tool_of_call.get(got) if got else None,
+                }
+            )
+    return {
+        "counts": dict(res),
+        "by_tool": {k: dict(c) for k, c in by_tool.items()},
+        "errors": detail[:40],
+        "source": v["source"],
+    }, None
 
 
 def main(argv=None):
@@ -123,8 +146,11 @@ def main(argv=None):
         if not (repo / ".git-truth").is_dir():
             continue
         cmap = commits(repo)
-        sids = [r["session_id"] for r in con.execute("SELECT session_id, cwd, repo_root FROM sessions")
-                if Path(r["repo_root"] or r["cwd"] or "/nonexistent").resolve() == repo.resolve()]
+        sids = [
+            r["session_id"]
+            for r in con.execute("SELECT session_id, cwd, repo_root FROM sessions")
+            if Path(r["repo_root"] or r["cwd"] or "/nonexistent").resolve() == repo.resolve()
+        ]
         rows[repo.name] = {"sessions": []}
         for sid in sids:
             r, why = score_session(con, sid, repo, cmap)
@@ -143,17 +169,25 @@ def main(argv=None):
     n = sum(total[k] for k in ("correct", "wrong_call", "missed", "false_claim"))
     lo, hi = wilson(total["correct"], n)
     slo, shi = wilson(sess_ok, sess_n)
-    md = ["# Real-session benchmark", "",
-          "Claude Code sessions on practice repos. Ground truth: git blame over a shadow repository committed by a "
-          "separate hook after every tool call and before every prompt (`bench/realbench/truth_hook.py`). "
-          "Lines in one session are correlated, so the session-level figure is the more honest one.", "",
-          f"**Lines:** {total['correct']}/{n} correct = {total['correct']/max(n,1):.1%} (95% CI {lo:.1%} to {hi:.1%})  ",
-          f"**Sessions fully correct:** {sess_ok}/{sess_n} (95% CI {slo:.0%} to {shi:.0%})  ",
-          f"Excluded: {total['truth_base']} lines blame traces to the base (moved lines), {total['misaligned']} misaligned.", "",
-          "| who really wrote the line | lines | correct | wrong call | missed | false claim |", "|---|---|---|---|---|---|"]
+    md = [
+        "# Real-session benchmark",
+        "",
+        "Claude Code sessions on practice repos. Ground truth: git blame over a shadow repository committed by a "
+        "separate hook after every tool call and before every prompt (`bench/realbench/truth_hook.py`). "
+        "Lines in one session are correlated, so the session-level figure is the more honest one.",
+        "",
+        f"**Lines:** {total['correct']}/{n} correct = {total['correct'] / max(n, 1):.1%} (95% CI {lo:.1%} to {hi:.1%})  ",
+        f"**Sessions fully correct:** {sess_ok}/{sess_n} (95% CI {slo:.0%} to {shi:.0%})  ",
+        f"Excluded: {total['truth_base']} lines blame traces to the base (moved lines), {total['misaligned']} misaligned.",
+        "",
+        "| who really wrote the line | lines | correct | wrong call | missed | false claim |",
+        "|---|---|---|---|---|---|",
+    ]
     for k in sorted(tools):
         c = tools[k]
-        md.append(f"| {k} | {sum(c.values())} | {c['correct']} | {c['wrong_call']} | {c['missed']} | {c['false_claim']} |")
+        md.append(
+            f"| {k} | {sum(c.values())} | {c['correct']} | {c['wrong_call']} | {c['missed']} | {c['false_claim']} |"
+        )
     md += ["", "| scenario | sessions | lines | correct | not correct |", "|---|---|---|---|---|"]
     for name, r in rows.items():
         cc = Counter()
@@ -161,19 +195,40 @@ def main(argv=None):
             cc.update(s.get("counts", {}))
         m = sum(cc[k] for k in ("correct", "wrong_call", "missed", "false_claim"))
         skipped = [s["skipped"] for s in r["sessions"] if "skipped" in s]
-        md.append(f"| {name} | {len(r['sessions'])} | {m} | {cc['correct']} | {m - cc['correct']}"
-                  + (f" (skipped: {skipped[0]})" if skipped else "") + " |")
+        md.append(
+            f"| {name} | {len(r['sessions'])} | {m} | {cc['correct']} | {m - cc['correct']}"
+            + (f" (skipped: {skipped[0]})" if skipped else "")
+            + " |"
+        )
     errs = [dict(e, scenario=name) for name, r in rows.items() for s in r["sessions"] for e in s.get("errors", [])]
     if errs:
-        md += ["", "## Lines AgentBox got wrong", "", "| scenario | file:line | truth | AgentBox said | outcome | text |",
-               "|---|---|---|---|---|---|"]
+        md += [
+            "",
+            "## Lines AgentBox got wrong",
+            "",
+            "| scenario | file:line | truth | AgentBox said | outcome | text |",
+            "|---|---|---|---|---|---|",
+        ]
         for e in errs[:60]:
-            md.append(f"| {e['scenario']} | {e['file']}:{e['line']} | {e['truth']} | {e['agentbox'] or 'unattributed'} | "
-                      f"{e['outcome']} | `{e['text'].replace('|', '/')}` |")
+            md.append(
+                f"| {e['scenario']} | {e['file']}:{e['line']} | {e['truth']} | {e['agentbox'] or 'unattributed'} | "
+                f"{e['outcome']} | `{e['text'].replace('|', '/')}` |"
+            )
     (out / "results.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    (out / "results.json").write_text(json.dumps({"total": dict(total), "by_tool": {k: dict(v) for k, v in tools.items()},
-                                                  "sessions_ok": sess_ok, "sessions": sess_n, "scenarios": rows},
-                                                 indent=1, default=str), encoding="utf-8")
+    (out / "results.json").write_text(
+        json.dumps(
+            {
+                "total": dict(total),
+                "by_tool": {k: dict(v) for k, v in tools.items()},
+                "sessions_ok": sess_ok,
+                "sessions": sess_n,
+                "scenarios": rows,
+            },
+            indent=1,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
     print("\n".join(md[:9]))
     print(f"\nFull results: {out / 'results.md'}")
 

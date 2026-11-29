@@ -10,7 +10,9 @@ For each scenario it creates a small practice repo, installs two hooks (AgentBox
 Uses your Claude Code login and usage. Each scenario runs in its own throwaway folder under --out;
 nothing else on the machine is touched. AgentBox records into --out/store, not your normal store.
 """
+
 from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -65,7 +67,7 @@ class Inventory:
             total += item.value()
         return total
 ''',
-    "report.py": '''from inventory import Inventory
+    "report.py": """from inventory import Inventory
 
 
 def low_stock(inv, threshold=5):
@@ -81,8 +83,8 @@ def summary(inv):
     for item in inv.items.values():
         lines.append(f"{item.sku}: {item.name} x{item.qty}")
     return "\\n".join(lines)
-''',
-    "test_inventory.py": '''from inventory import Inventory, Item
+""",
+    "test_inventory.py": """from inventory import Inventory, Item
 
 
 def make():
@@ -100,7 +102,7 @@ def test_sell_reduces_qty():
     inv = make()
     inv.sell("A1", 4)
     assert inv.items["A1"].qty == 6
-''',
+""",
     "README.md": "# inventory\n\nA practice repository for AgentBox's real-session benchmark.\n",
     ".gitignore": "__pycache__/\n.pytest_cache/\n.git-truth/\n*.pyc\n",
 }
@@ -119,38 +121,97 @@ def formatter(repo: Path):
     """A formatter rewrites quotes and spacing in every Python file (outside any agent tool)."""
     for f in repo.glob("*.py"):
         s = f.read_text(encoding="utf-8")
-        f.write_text(s.replace('"duplicate sku"', "'duplicate sku'").replace("total = 0", "total = 0.0"), encoding="utf-8")
+        f.write_text(
+            s.replace('"duplicate sku"', "'duplicate sku'").replace("total = 0", "total = 0.0"), encoding="utf-8"
+        )
 
 
 # name, [prompt | callable(repo)] in order; a callable is an outside edit between prompts
 SCENARIOS = [
-    ("add_method", ["Add a method `count()` to Inventory in inventory.py that returns the total quantity "
-                    "of all items, and add a test for it in test_inventory.py."]),
-    ("rename_across_files", ["Rename the method `total_value` to `stock_value` everywhere in this repo "
-                             "(definition, callers and tests)."]),
-    ("new_module", ["Create a new file pricing.py with functions apply_discount(price, pct) and "
-                    "bulk_price(price, qty) (10% off for qty >= 100), plus test_pricing.py with tests."]),
-    ("sed_edit", ["Using a single `sed -i` shell command (not the Edit tool), rename the parameter `n` to "
-                  "`amount` in the restock and sell methods of inventory.py. Then show the changed lines."]),
-    ("heredoc_write", ["Using a bash heredoc (cat > file <<'EOF'), create csv_io.py with functions "
-                       "load_csv(path) and save_csv(inv, path) for the Inventory class. Do not use the Write tool."]),
-    ("docstrings", ["Add a one-line docstring to every method in inventory.py and every function in report.py "
-                    "that does not have one."]),
-    ("human_between", ["Add input validation to Inventory.sell: raise ValueError if n <= 0 or if there is not "
-                       "enough stock.", human_edit,
-                       "Now add tests for the validation you added to sell."]),
-    ("revert", ["Add a print() debug line at the start of every method of Inventory in inventory.py.",
-                "Remove the debug print lines you added to restock and sell, keep the others."]),
-    ("formatter_between", ["Add a method `find_by_name(name)` to Inventory that returns the first item with that "
-                           "name or None.", formatter,
-                           "Add a test for find_by_name in test_inventory.py."]),
-    ("boilerplate", ["Add five placeholder methods to Inventory named export_json, export_xml, import_json, "
-                     "import_xml and validate. Each must contain only a docstring and `pass`."]),
-    ("multi_file", ["Make three independent changes: in report.py change the default threshold of low_stock to 10; "
-                    "in README.md add a 'Usage' section with a short example; in test_inventory.py add a test "
-                    "for Inventory.remove."]),
-    ("fix_and_refactor", ["Refactor Inventory.total_value to use sum() with a generator expression, refactor "
-                          "report.summary to use a list comprehension, and make sure the tests still pass."]),
+    (
+        "add_method",
+        [
+            "Add a method `count()` to Inventory in inventory.py that returns the total quantity "
+            "of all items, and add a test for it in test_inventory.py."
+        ],
+    ),
+    (
+        "rename_across_files",
+        ["Rename the method `total_value` to `stock_value` everywhere in this repo (definition, callers and tests)."],
+    ),
+    (
+        "new_module",
+        [
+            "Create a new file pricing.py with functions apply_discount(price, pct) and "
+            "bulk_price(price, qty) (10% off for qty >= 100), plus test_pricing.py with tests."
+        ],
+    ),
+    (
+        "sed_edit",
+        [
+            "Using a single `sed -i` shell command (not the Edit tool), rename the parameter `n` to "
+            "`amount` in the restock and sell methods of inventory.py. Then show the changed lines."
+        ],
+    ),
+    (
+        "heredoc_write",
+        [
+            "Using a bash heredoc (cat > file <<'EOF'), create csv_io.py with functions "
+            "load_csv(path) and save_csv(inv, path) for the Inventory class. Do not use the Write tool."
+        ],
+    ),
+    (
+        "docstrings",
+        [
+            "Add a one-line docstring to every method in inventory.py and every function in report.py "
+            "that does not have one."
+        ],
+    ),
+    (
+        "human_between",
+        [
+            "Add input validation to Inventory.sell: raise ValueError if n <= 0 or if there is not enough stock.",
+            human_edit,
+            "Now add tests for the validation you added to sell.",
+        ],
+    ),
+    (
+        "revert",
+        [
+            "Add a print() debug line at the start of every method of Inventory in inventory.py.",
+            "Remove the debug print lines you added to restock and sell, keep the others.",
+        ],
+    ),
+    (
+        "formatter_between",
+        [
+            "Add a method `find_by_name(name)` to Inventory that returns the first item with that name or None.",
+            formatter,
+            "Add a test for find_by_name in test_inventory.py.",
+        ],
+    ),
+    (
+        "boilerplate",
+        [
+            "Add five placeholder methods to Inventory named export_json, export_xml, import_json, "
+            "import_xml and validate. Each must contain only a docstring and `pass`."
+        ],
+    ),
+    (
+        "multi_file",
+        [
+            "Make three independent changes: in report.py change the default threshold of low_stock to 10; "
+            "in README.md add a 'Usage' section with a short example; in test_inventory.py add a test "
+            "for Inventory.remove."
+        ],
+    ),
+    (
+        "fix_and_refactor",
+        [
+            "Refactor Inventory.total_value to use sum() with a generator expression, refactor "
+            "report.summary to use a list comprehension, and make sure the tests still pass."
+        ],
+    ),
 ]
 
 
@@ -165,8 +226,12 @@ def find_claude() -> str:
 
 
 def git(repo, *a):
-    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=bench", "-c", "user.email=bench@local", *a],
-                          capture_output=True, text=True, check=True)
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=bench", "-c", "user.email=bench@local", *a],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
 
 def make_repo(repo: Path):
@@ -176,7 +241,15 @@ def make_repo(repo: Path):
     repo.mkdir(parents=True)
     for name, text in TEMPLATE.items():
         (repo / name).write_text(text, encoding="utf-8")
-    events = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SubagentStop"]
+    events = [
+        "SessionStart",
+        "SessionEnd",
+        "UserPromptSubmit",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "Stop",
+        "SubagentStop",
+    ]
     hooks = {}
     for ev in events:
         hs = [{"type": "command", "command": hook_ab, "timeout": 20}]
@@ -190,10 +263,37 @@ def make_repo(repo: Path):
     git(repo, "commit", "-qm", "base")
     shadow = repo / ".git-truth"
     subprocess.run(["git", f"--git-dir={shadow}", f"--work-tree={repo}", "init", "-q"], check=True, capture_output=True)
-    subprocess.run(["git", f"--git-dir={shadow}", f"--work-tree={repo}", "-c", "user.name=truth", "-c",
-                    "user.email=truth@local", "add", "-A"], check=True, capture_output=True)
-    subprocess.run(["git", f"--git-dir={shadow}", f"--work-tree={repo}", "-c", "user.name=truth", "-c",
-                    "user.email=truth@local", "commit", "-qm", json.dumps({"kind": "base"})], check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            f"--git-dir={shadow}",
+            f"--work-tree={repo}",
+            "-c",
+            "user.name=truth",
+            "-c",
+            "user.email=truth@local",
+            "add",
+            "-A",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            f"--git-dir={shadow}",
+            f"--work-tree={repo}",
+            "-c",
+            "user.name=truth",
+            "-c",
+            "user.email=truth@local",
+            "commit",
+            "-qm",
+            json.dumps({"kind": "base"}),
+        ],
+        check=True,
+        capture_output=True,
+    )
 
 
 def run_scenario(name, steps, out: Path, claude: str, timeout: int, store: Path):
@@ -214,10 +314,25 @@ def run_scenario(name, steps, out: Path, claude: str, timeout: int, store: Path)
             cmd.insert(len(cmd) - 4, "--continue")
         t = time.time()
         try:
-            r = subprocess.run(cmd, cwd=str(repo), env=env, capture_output=True, text=True, timeout=timeout,
-                               encoding="utf-8", errors="replace")
-            log.append({"prompt": step, "exit": r.returncode, "seconds": round(time.time() - t, 1),
-                        "reply": r.stdout[-1500:], "stderr": r.stderr[-800:]})
+            r = subprocess.run(
+                cmd,
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                encoding="utf-8",
+                errors="replace",
+            )
+            log.append(
+                {
+                    "prompt": step,
+                    "exit": r.returncode,
+                    "seconds": round(time.time() - t, 1),
+                    "reply": r.stdout[-1500:],
+                    "stderr": r.stderr[-800:],
+                }
+            )
         except subprocess.TimeoutExpired:
             log.append({"prompt": step, "exit": "timeout", "seconds": timeout})
         first = False
@@ -235,7 +350,7 @@ def main():
     out = Path(a.out).resolve()
     if out.exists() and any(out.iterdir()) and not a.only:
         prev = out.with_name(out.name + "-" + time.strftime("%Y%m%d-%H%M%S"))
-        out.rename(prev)    # keep the previous run's results for comparison; start clean
+        out.rename(prev)  # keep the previous run's results for comparison; start clean
         print(f"Previous run moved to {prev}")
     store = out / "store"
     store.mkdir(parents=True, exist_ok=True)
@@ -251,6 +366,7 @@ def main():
     print("\nScoring ...\n")
     sys.path.insert(0, str(HERE))
     import score
+
     score.main([str(out)])
 
 

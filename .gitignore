@@ -7,3 +7,5 @@ captures/
 # generated reports (the template in src/ is source and must stay tracked)
 /*.html
 agentbox-report*.html
+dist/
+build/

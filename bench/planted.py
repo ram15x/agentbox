@@ -11,7 +11,9 @@ Lines whose owner cannot be determined (alignment disagreement with git) are ski
 
 Usage: python bench/planted.py [--n 60] [--seed 7] [--out bench/results]
 """
+
 from __future__ import annotations
+
 import argparse
 import copy
 import difflib
@@ -28,7 +30,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agentbox import gitmeta, provenance, replay  # noqa: E402
 
-COMMON = ["    pass", "    return None", "        continue", "    return 0", "        pass", "    return x", "    else:"]
+COMMON = [
+    "    pass",
+    "    return None",
+    "        continue",
+    "    return 0",
+    "        pass",
+    "    return x",
+    "    else:",
+]
 
 
 def git(repo, *a):
@@ -53,8 +63,13 @@ def hunks_for(old, new):
             continue
         m = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", l)
         if m:
-            cur = {"oldStart": int(m.group(1)), "oldLines": int(m.group(2) or 1),
-                   "newStart": int(m.group(3)), "newLines": int(m.group(4) or 1), "lines": []}
+            cur = {
+                "oldStart": int(m.group(1)),
+                "oldLines": int(m.group(2) or 1),
+                "newStart": int(m.group(3)),
+                "newLines": int(m.group(4) or 1),
+                "lines": [],
+            }
             out.append(cur)
         elif cur is not None:
             cur["lines"].append(l)
@@ -100,8 +115,15 @@ class Scenario:
 
     def emit(self, event, **kw):
         self.ev2owner[len(self.events) + 1] = self.cur_owner
-        self.events.append({"id": len(self.events) + 1, "event": event, "tool_name": kw.get("tool_name"),
-                            "tool_use_id": f"t{len(self.events)}", "p": {"hook_event_name": event, **kw}})
+        self.events.append(
+            {
+                "id": len(self.events) + 1,
+                "event": event,
+                "tool_name": kw.get("tool_name"),
+                "tool_use_id": f"t{len(self.events)}",
+                "p": {"hook_event_name": event, **kw},
+            }
+        )
 
     def apply(self, f, new_texts, owner):
         old = self.texts(f)
@@ -128,7 +150,7 @@ class Scenario:
                 j = min(len(t), i + self.rng.randint(1, 2))
                 t[i:j] = [self.newline() for _ in range(self.rng.randint(1, 2))]
             else:
-                del t[i:i + self.rng.randint(1, 2)]
+                del t[i : i + self.rng.randint(1, 2)]
         return t
 
     # --- actions
@@ -148,8 +170,12 @@ class Scenario:
         pre = self.apply(f, t, owner)
         path = str(self.repo / f)
         ti = {"file_path": path, "old_string": "\n".join(region), "new_string": "\n".join(new), "replace_all": False}
-        self.emit("PostToolUse", tool_name="Edit", tool_input=ti,
-                  tool_response={"filePath": path, "structuredPatch": hunks_for(pre, t), "userModified": False})
+        self.emit(
+            "PostToolUse",
+            tool_name="Edit",
+            tool_input=ti,
+            tool_response={"filePath": path, "structuredPatch": hunks_for(pre, t), "userModified": False},
+        )
         self.visible.add(owner)
 
     def a_write(self):
@@ -161,9 +187,18 @@ class Scenario:
         owner = ("a", self.aid)
         pre = self.apply(f, t, owner)
         path = str(self.repo / f)
-        self.emit("PostToolUse", tool_name="Write", tool_input={"file_path": path, "content": "\n".join(t) + "\n"},
-                  tool_response={"type": "update", "filePath": path, "content": "\n".join(t) + "\n",
-                                 "structuredPatch": hunks_for(pre, t), "userModified": False})
+        self.emit(
+            "PostToolUse",
+            tool_name="Write",
+            tool_input={"file_path": path, "content": "\n".join(t) + "\n"},
+            tool_response={
+                "type": "update",
+                "filePath": path,
+                "content": "\n".join(t) + "\n",
+                "structuredPatch": hunks_for(pre, t),
+                "userModified": False,
+            },
+        )
         self.visible.add(owner)
 
     def a_heredoc(self):
@@ -176,7 +211,9 @@ class Scenario:
         self.apply(f, t, owner)
         cmd = f"cat > {f} <<'EOF'\n" + "\n".join(t) + "\nEOF"
         if self.rng.random() < 0.3:
-            self.emit("PostToolUseFailure", tool_name="Bash", tool_input={"command": cmd + "\nls nope"}, error="Exit code 2")
+            self.emit(
+                "PostToolUseFailure", tool_name="Bash", tool_input={"command": cmd + "\nls nope"}, error="Exit code 2"
+            )
         else:
             self.emit("PostToolUse", tool_name="Bash", tool_input={"command": cmd}, tool_response={"stdout": ""})
         self.visible.add(owner)
@@ -199,8 +236,12 @@ class Scenario:
         self.aid += 1
         owner = ("a", self.aid)
         self.apply(f, t, owner)
-        self.emit("PostToolUse", tool_name="Bash", tool_input={"command": f"sed -i '{i + 1}s/$/  # x/' {f}"},
-                  tool_response={"stdout": ""})
+        self.emit(
+            "PostToolUse",
+            tool_name="Bash",
+            tool_input={"command": f"sed -i '{i + 1}s/$/  # x/' {f}"},
+            tool_response={"stdout": ""},
+        )
 
     def a_format(self):
         f = self.rng.choice(list(self.files))
@@ -227,8 +268,16 @@ class Scenario:
                 self.turns += 1
                 self.emit("UserPromptSubmit", prompt=f"turn {self.turns}")
             k = self.rng.choices(kinds, [weights[x] for x in kinds])[0]
-            {"edit": self.a_edit, "delete": lambda: self.a_edit(True), "write": self.a_write, "heredoc": self.a_heredoc, "append": self.a_append,
-             "sed": self.a_sed, "format": self.a_format, "human": self.a_human}[k]()
+            {
+                "edit": self.a_edit,
+                "delete": lambda: self.a_edit(True),
+                "write": self.a_write,
+                "heredoc": self.a_heredoc,
+                "append": self.a_append,
+                "sed": self.a_sed,
+                "format": self.a_format,
+                "human": self.a_human,
+            }[k]()
 
     # --- scoring
     def truth(self, f, line):
@@ -242,7 +291,11 @@ CATEGORIES = {
     "reverts": (0.3, {"edit": 4, "delete": 3}, None),
     "heredoc_writes": (0.3, {"heredoc": 3, "append": 2, "edit": 2}, None),
     "invisible_changes": (0.3, {"edit": 3, "sed": 1, "format": 1, "human": 1}, None),
-    "mixed": (0.35, {"edit": 3, "write": 1, "heredoc": 1, "append": 1, "delete": 1, "sed": 1, "format": 1, "human": 1}, None),
+    "mixed": (
+        0.35,
+        {"edit": 3, "write": 1, "heredoc": 1, "append": 1, "delete": 1, "sed": 1, "format": 1, "human": 1},
+        None,
+    ),
     # adversarial: things that happen to real hook streams
     "heavy_repeats_human": (0.9, {"edit": 4, "write": 1, "human": 2, "sed": 1}, None),
     "events_out_of_order": (0.5, {"edit": 5, "write": 1}, "swap"),
@@ -255,8 +308,11 @@ def perturb(sc, kind, rng):
     objs = list(zip(sc.events, [sc.ev2owner.get(e["id"]) for e in sc.events]))
     if kind == "swap":
         for i in range(len(objs) - 1):
-            if objs[i][0]["event"].startswith("PostToolUse") and objs[i + 1][0]["event"].startswith("PostToolUse") \
-                    and rng.random() < 0.3:
+            if (
+                objs[i][0]["event"].startswith("PostToolUse")
+                and objs[i + 1][0]["event"].startswith("PostToolUse")
+                and rng.random() < 0.3
+            ):
                 objs[i], objs[i + 1] = objs[i + 1], objs[i]
     elif kind == "drop":
         keep = []
@@ -301,7 +357,7 @@ def main():
     ap.add_argument("--out", default=str(Path(__file__).parent / "results"))
     a = ap.parse_args()
     rng = random.Random(a.seed)
-    res = defaultdict(lambda: defaultdict(Counter))      # cat -> method -> outcome counts
+    res = defaultdict(lambda: defaultdict(Counter))  # cat -> method -> outcome counts
     scen_ok = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     skipped = Counter()
     for cat, (rr, w, pert) in CATEGORIES.items():
@@ -327,28 +383,39 @@ def main():
                         else:
                             o = "correct" if pred is None else "false_claim"
                         res[cat][m][o] += 1
-                        ok_all &= (o == "correct")
+                        ok_all &= o == "correct"
                     scen_ok[cat][m][0] += int(ok_all)
                     scen_ok[cat][m][1] += 1
     # report
     Path(a.out).mkdir(parents=True, exist_ok=True)
     names = ["v1_nopatch", "v1_patch", "v2_nopatch", "v2_replay"]
-    lines = ["# Planted-edit benchmark", "", f"seed={a.seed}, scenarios per category={a.n}, 3-8 actions each. "
-             "Synthetic sessions with payload shapes copied from real captures; this measures the algorithms, "
-             "not real-world agents. Line-level CIs treat lines as independent, which understates uncertainty "
-             "(lines in one scenario are correlated); the scenario-level column is the honest one.", ""]
+    lines = [
+        "# Planted-edit benchmark",
+        "",
+        f"seed={a.seed}, scenarios per category={a.n}, 3-8 actions each. "
+        "Synthetic sessions with payload shapes copied from real captures; this measures the algorithms, "
+        "not real-world agents. Line-level CIs treat lines as independent, which understates uncertainty "
+        "(lines in one scenario are correlated); the scenario-level column is the honest one.",
+        "",
+    ]
     summary = {}
     for cat in CATEGORIES:
-        lines += [f"## {cat}", "", "| method | lines | correct | wrong call | missed | false claim | line acc (95% CI) | scenarios fully correct (95% CI) |",
-                  "|---|---|---|---|---|---|---|---|"]
+        lines += [
+            f"## {cat}",
+            "",
+            "| method | lines | correct | wrong call | missed | false claim | line acc (95% CI) | scenarios fully correct (95% CI) |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
         for m in names:
             c = res[cat][m]
             n = sum(c.values())
             lo, hi = wilson(c["correct"], n)
             k, sn = scen_ok[cat][m]
             slo, shi = wilson(k, sn)
-            lines.append(f"| {m} | {n} | {c['correct']} | {c['wrong_call']} | {c['missed']} | {c['false_claim']} | "
-                         f"{c['correct']/max(n,1):.3f} ({lo:.3f}-{hi:.3f}) | {k}/{sn} = {k/max(sn,1):.2f} ({slo:.2f}-{shi:.2f}) |")
+            lines.append(
+                f"| {m} | {n} | {c['correct']} | {c['wrong_call']} | {c['missed']} | {c['false_claim']} | "
+                f"{c['correct'] / max(n, 1):.3f} ({lo:.3f}-{hi:.3f}) | {k}/{sn} = {k / max(sn, 1):.2f} ({slo:.2f}-{shi:.2f}) |"
+            )
             summary[f"{cat}/{m}"] = dict(c)
         lines.append("")
     lines += ["Skipped lines (owner unknown/base due to alignment disagreement): " + json.dumps(dict(skipped)), ""]

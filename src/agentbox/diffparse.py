@@ -1,5 +1,7 @@
 """Minimal unified-diff parser: per file, per hunk, added lines with their new-file line numbers."""
+
 from __future__ import annotations
+
 import re
 from dataclasses import dataclass, field
 
@@ -10,7 +12,7 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 class Hunk:
     old_start: int
     new_start: int
-    added: list[tuple[int, str]] = field(default_factory=list)   # (new line no, text)
+    added: list[tuple[int, str]] = field(default_factory=list)  # (new line no, text)
     removed: list[str] = field(default_factory=list)
     header: str = ""
     lines: list[tuple[str, int | None, str]] = field(default_factory=list)  # (' '|'+'|'-', new line no, text), in order
@@ -46,9 +48,10 @@ def parse(diff: str) -> list[FileDiff]:
                 old_path = line[4:]
             elif line.startswith("+++ "):
                 newp = line[4:]
-                path = _clean(old_path if newp.strip() == "/dev/null" else newp)
-                cur = FileDiff(path=path, is_new=(old_path or "").strip() == "/dev/null",
-                               is_deleted=newp.strip() == "/dev/null")
+                path = _clean((old_path or newp) if newp.strip() == "/dev/null" else newp)
+                cur = FileDiff(
+                    path=path, is_new=(old_path or "").strip() == "/dev/null", is_deleted=newp.strip() == "/dev/null"
+                )
                 files.append(cur)
                 continue
         m = _HUNK.match(line)

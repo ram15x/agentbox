@@ -7,7 +7,9 @@ their owner, anything that does not match (sed, formatters, humans, lost events)
 Unlike v1's "identical text => latest call", position and history decide, so repeated lines such as
 `pass` are no longer confused.
 """
+
 from __future__ import annotations
+
 import difflib
 import re
 import subprocess
@@ -17,7 +19,10 @@ from . import diffparse
 from .gitmeta import _check_ref
 from .provenance import EDIT_TOOLS, LineProv, Provenance, _rel
 
-HEREDOC = re.compile(r"cat\s*(>>?)\s*(\"[^\"\n]+\"|'[^'\n]+'|[^\s<>|;&]+)\s*<<-?\s*['\"]?(\w+)['\"]?[ \t]*\n(.*?)\n\3[ \t]*(?:\n|$)", re.S)
+HEREDOC = re.compile(
+    r"cat\s*(>>?)\s*(\"[^\"\n]+\"|'[^'\n]+'|[^\s<>|;&]+)\s*<<-?\s*['\"]?(\w+)['\"]?[ \t]*\n(.*?)\n\3[ \t]*(?:\n|$)",
+    re.S,
+)
 
 
 def _unquote(s: str) -> str:
@@ -25,8 +30,13 @@ def _unquote(s: str) -> str:
 
 
 def _base_lines(repo: str, base: str, rel: str) -> list[str]:
-    r = subprocess.run(["git", "-C", repo, "show", f"{_check_ref(base)}:{rel}"], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(
+        ["git", "-C", repo, "show", f"{_check_ref(base)}:{rel}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     return r.stdout.splitlines() if r.returncode == 0 else []
 
 
@@ -34,7 +44,7 @@ def _find(st, block, start):
     n = len(block)
     texts = [t for t, _ in st]
     for k in range(start, len(texts) - n + 1):
-        if texts[k:k + n] == block:
+        if texts[k : k + n] == block:
             return k
     return None
 
@@ -48,7 +58,7 @@ def apply_patch(st: list, hunks: list, owner) -> list:
         lines = [x for x in (h.get("lines") or []) if isinstance(x, str)]
         pos = a if n == 0 else a - 1
         old_side = [x[1:] for x in lines if x[:1] in (" ", "-")]
-        if old_side and [t for t, _ in st[pos:pos + len(old_side)]] != old_side:
+        if old_side and [t for t, _ in st[pos : pos + len(old_side)]] != old_side:
             found = _find(st, old_side, i)
             if found is None:
                 # State drifted (an invisible change such as sed, a formatter or a human edit happened
@@ -64,7 +74,7 @@ def apply_patch(st: list, hunks: list, owner) -> list:
                     k = next((q for q in range(j, len(st)) if st[q][0] == txt), None)
                     if k is None:
                         continue
-                    out += st[j:k] if tag == "-" else st[j:k + 1]
+                    out += st[j:k] if tag == "-" else st[j : k + 1]
                     j = k + 1
                 i = j
                 continue
@@ -76,7 +86,8 @@ def apply_patch(st: list, hunks: list, owner) -> list:
         for x in lines:
             tag, txt = x[:1], x[1:]
             if tag == " ":
-                out.append(st[j]); j += 1
+                out.append(st[j])
+                j += 1
             elif tag == "-":
                 j += 1
             elif tag == "+":
@@ -134,7 +145,7 @@ def replay(events, repo: str, base: str, root: str | None = None, states: dict |
         p = e["p"]
         ev = e["event"]
         if ev == "UserPromptSubmit":
-            if e["id"] in states:   # edits made outside the agent since the last recorded state
+            if e["id"] in states:  # edits made outside the agent since the last recorded state
                 apply_state(files, states[e["id"]], None, base_of)
             turn += 1
             continue
@@ -175,8 +186,15 @@ def replay(events, repo: str, base: str, root: str | None = None, states: dict |
     return files
 
 
-def attribute_replay(repo: str, base: str, events, diff_text: str, root: str | None = None,
-                     finals: dict | None = None, states: dict | None = None) -> Provenance:
+def attribute_replay(
+    repo: str,
+    base: str,
+    events,
+    diff_text: str,
+    root: str | None = None,
+    finals: dict | None = None,
+    states: dict | None = None,
+) -> Provenance:
     """finals: path -> file text at the moment to explain (a snapshot); default: read the working tree."""
     files = replay(events, repo, base, root, states)
     prov = Provenance()
@@ -193,7 +211,7 @@ def attribute_replay(repo: str, base: str, events, diff_text: str, root: str | N
             st = [[t, None] for t in _base_lines(repo, base, fd.path)]
         sm = difflib.SequenceMatcher(None, [t for t, _ in st], final, autojunk=False)
         owners: list = [None] * len(final)
-        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        for tag, i1, i2, j1, _j2 in sm.get_opcodes():
             if tag == "equal":
                 for k in range(i2 - i1):
                     owners[j1 + k] = st[i1 + k][1]
@@ -202,5 +220,7 @@ def attribute_replay(repo: str, base: str, events, diff_text: str, root: str | N
                 if not text.strip():
                     continue
                 o = owners[no - 1] if 0 < no <= len(owners) else None
-                prov.lines.append(LineProv(fd.path, no, text, o[0] if o else None, o[1] if o else None, o[2] if o else None))
+                prov.lines.append(
+                    LineProv(fd.path, no, text, o[0] if o else None, o[1] if o else None, o[2] if o else None)
+                )
     return prov

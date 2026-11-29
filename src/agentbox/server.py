@@ -4,7 +4,9 @@ Binds to 127.0.0.1 by default, answers GET only, rejects requests whose Host hea
 machine (so a web page cannot reach it through DNS rebinding), and never runs the intent audit
 (that sends code to an LLM provider, so it stays an explicit CLI action).
 """
+
 from __future__ import annotations
+
 import json
 import re
 import sys
@@ -53,9 +55,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                         "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
+        )
         self.end_headers()
         self.wfile.write(b)
 
@@ -70,6 +74,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, dashboard_html(views.session_rows(con), "/s/{id}", "/api/sessions"))
             if path == "/api/ping":
                 from . import __version__
+
                 return self._send(200, json.dumps({"agentbox": __version__}), "application/json")
             if path == "/api/sessions":
                 return self._send(200, json.dumps({"sessions": views.session_rows(con)}), "application/json")
@@ -82,6 +87,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, json.dumps(stamp(con, sid)), "application/json")
                 if m.group(1) == "s" and not m.group(3):
                     from .cli import session_html
+
                     return self._send(200, session_html(con, sid, links={"index": "/", "stamp": f"/api/s/{sid}/stamp"}))
             return self._send(404, "Not found.", "text/plain")
         except Exception as e:  # show the problem instead of a dropped connection
@@ -111,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, "", "text/plain")
             if self.headers.get("X-AgentBox-Dry") != "1":
                 from .collector import record
+
                 record(payload, agent=m.group(1))
         except Exception:  # never make the agent show an error for a recording problem
             pass
@@ -160,6 +167,7 @@ def serve(host="127.0.0.1", port=8765, open_browser=True) -> int:
 
 def export(out: Path) -> int:
     from .cli import session_html
+
     con = connect()
     out.mkdir(parents=True, exist_ok=True)
     (out / "s").mkdir(exist_ok=True)

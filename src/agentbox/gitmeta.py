@@ -1,5 +1,7 @@
 """Small, safe git helpers. Argument lists only (never a shell); every call has a timeout."""
+
 from __future__ import annotations
+
 import subprocess
 from pathlib import Path
 
@@ -7,8 +9,14 @@ MAX_UNTRACKED_BYTES = 200_000
 
 
 def _git(cwd, *args, timeout: float = 5.0) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout)
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
 
 
 def repo_root(cwd) -> str | None:
@@ -44,7 +52,7 @@ def describe(cwd) -> tuple[str | None, str | None, str | None]:
     lines = r.stdout.splitlines()
     if r.returncode == 0 and len(lines) >= 3:
         return lines[0].strip() or None, lines[1].strip() or None, lines[2].strip() or None
-    root = repo_root(cwd)          # e.g. a repo without commits yet: HEAD does not resolve
+    root = repo_root(cwd)  # e.g. a repo without commits yet: HEAD does not resolve
     return root, None, None
 
 
@@ -79,7 +87,9 @@ def net_diff(repo, base: str) -> str:
                     continue
             except OSError:
                 continue
-            d = _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-index", "-U3", "--", "/dev/null", rel, timeout=15)
+            d = _git(
+                repo, "diff", "--no-color", "--no-ext-diff", "--no-index", "-U3", "--", "/dev/null", rel, timeout=15
+            )
             if d.stdout:  # exit code 1 only means "differs"
                 out += d.stdout
     return out

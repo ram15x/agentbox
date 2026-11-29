@@ -1,5 +1,7 @@
 """Best-effort secret redaction applied BEFORE anything is stored. It is not a guarantee."""
+
 from __future__ import annotations
+
 import re
 
 MAX_STR = 1_000_000  # cap any single stored string (bytes of text)
@@ -16,11 +18,11 @@ _PATTERNS = [
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}"),
 ]
 # NAME=value assignments for sensitive-looking names (.env style, shell exports)
-_ASSIGN = re.compile(
-    r"(?im)^(\s*(?:export\s+)?[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Z0-9_]*\s*=\s*)(\S+)")
+_ASSIGN = re.compile(r"(?im)^(\s*(?:export\s+)?[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Z0-9_]*\s*=\s*)(\S+)")
 # "api_key": "value" style
 _JSONISH = re.compile(
-    r"(?i)([\"'](?:[a-z0-9_\-]*(?:key|token|secret|password|passwd)[a-z0-9_\-]*)[\"']\s*:\s*[\"'])([^\"']{6,})([\"'])")
+    r"(?i)([\"'](?:[a-z0-9_\-]*(?:key|token|secret|password|passwd)[a-z0-9_\-]*)[\"']\s*:\s*[\"'])([^\"']{6,})([\"'])"
+)
 
 REDACTED = "[REDACTED]"
 

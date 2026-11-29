@@ -10,24 +10,62 @@ they are read defensively and are not verified against captured payloads yet.
 Edits whose payload has no patch (Codex apply_patch, Gemini write_file/replace, Cursor
 afterFileEdit) are attributed through repo-state snapshots, which work for any agent.
 """
+
 from __future__ import annotations
 
 AGENTS = ("claude", "codex", "gemini", "cursor")
 
-GEMINI_EVENTS = {"SessionStart": "SessionStart", "SessionEnd": "SessionEnd", "BeforeAgent": "UserPromptSubmit",
-                 "AfterTool": "PostToolUse", "AfterAgent": "Stop"}
-CURSOR_EVENTS = {"sessionStart": "SessionStart", "sessionEnd": "SessionEnd", "beforeSubmitPrompt": "UserPromptSubmit",
-                 "postToolUse": "PostToolUse", "postToolUseFailure": "PostToolUseFailure",
-                 "afterFileEdit": "PostToolUse", "afterShellExecution": "PostToolUse", "stop": "Stop",
-                 "subagentStop": "SubagentStop"}
+GEMINI_EVENTS = {
+    "SessionStart": "SessionStart",
+    "SessionEnd": "SessionEnd",
+    "BeforeAgent": "UserPromptSubmit",
+    "AfterTool": "PostToolUse",
+    "AfterAgent": "Stop",
+}
+CURSOR_EVENTS = {
+    "sessionStart": "SessionStart",
+    "sessionEnd": "SessionEnd",
+    "beforeSubmitPrompt": "UserPromptSubmit",
+    "postToolUse": "PostToolUse",
+    "postToolUseFailure": "PostToolUseFailure",
+    "afterFileEdit": "PostToolUse",
+    "afterShellExecution": "PostToolUse",
+    "stop": "Stop",
+    "subagentStop": "SubagentStop",
+}
 
 # tools that never change files, across agents (no repo-state snapshot needed after them)
 READ_ONLY_TOOLS = {
-    "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite", "TodoRead", "Task", "Agent", "ExitPlanMode",
-    "NotebookRead", "BashOutput", "ToolSearch",                                   # Claude Code
-    "read_file", "read_many_files", "list_directory", "glob", "search_file_content", "grep",
-    "google_web_search", "web_fetch", "save_memory", "write_todos",               # Gemini CLI
-    "Read File", "Grep Search", "Codebase Search", "List Directory", "File Search", "Web Search",  # Cursor (best effort)
+    "Read",
+    "Glob",
+    "Grep",
+    "LS",
+    "WebFetch",
+    "WebSearch",
+    "TodoWrite",
+    "TodoRead",
+    "Task",
+    "Agent",
+    "ExitPlanMode",
+    "NotebookRead",
+    "BashOutput",
+    "ToolSearch",  # Claude Code
+    "read_file",
+    "read_many_files",
+    "list_directory",
+    "glob",
+    "search_file_content",
+    "grep",
+    "google_web_search",
+    "web_fetch",
+    "save_memory",
+    "write_todos",  # Gemini CLI
+    "Read File",
+    "Grep Search",
+    "Codebase Search",
+    "List Directory",
+    "File Search",
+    "Web Search",  # Cursor (best effort)
 }
 # tools whose payload carries an exact patch (structuredPatch): no snapshot needed either
 PATCHED_TOOLS = {"Edit", "Write", "MultiEdit"}

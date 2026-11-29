@@ -6,11 +6,13 @@ inserted an identical (non-blank) line in the same file. Lines no recorded edit 
 "unattributed" (shell commands, formatters, the human, or a lost event). We report that rate; we do
 not hide it.
 """
+
 from __future__ import annotations
+
 import json
 import os
-from pathlib import Path
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import diffparse
 
@@ -35,8 +37,10 @@ class Insert:
 
 
 def load_events(con, session_id: str):
-    return [dict(r) | {"p": json.loads(r["raw"])} for r in
-            con.execute("SELECT * FROM events WHERE session_id=? ORDER BY id", (session_id,))]
+    return [
+        dict(r) | {"p": json.loads(r["raw"])}
+        for r in con.execute("SELECT * FROM events WHERE session_id=? ORDER BY id", (session_id,))
+    ]
 
 
 def turns_and_inserts(events, repo_root: str | None):
@@ -69,8 +73,7 @@ def turns_and_inserts(events, repo_root: str | None):
                 else:
                     texts.append(ti.get("new_source") or "")
                 lines = {ln.strip() for t in texts for ln in str(t).splitlines() if ln.strip()}
-            inserts.append(Insert(e["id"], len(turns), e["tool_name"], e["tool_use_id"],
-                                  _rel(path, repo_root), lines))
+            inserts.append(Insert(e["id"], len(turns), e["tool_name"], e["tool_use_id"], _rel(path, repo_root), lines))
     return turns, inserts
 
 
@@ -100,7 +103,7 @@ def _rel(path: str, root: str | None) -> str:
     if root:
         r = root.replace("\\", "/").rstrip("/") + "/"
         if p.lower().startswith(r.lower()):
-            return p[len(r):]
+            return p[len(r) :]
         if os.path.isabs(path):
             try:
                 rp, rr = Path(path).resolve(), Path(root).resolve()
@@ -158,8 +161,16 @@ def attribute(diff_text: str, inserts: list[Insert]) -> Provenance:
                     if key in ins.lines:
                         hit = ins
                         break
-                out.lines.append(LineProv(fd.path, no, text, hit.event_id if hit else None,
-                                          hit.turn if hit else None, hit.tool if hit else None))
+                out.lines.append(
+                    LineProv(
+                        fd.path,
+                        no,
+                        text,
+                        hit.event_id if hit else None,
+                        hit.turn if hit else None,
+                        hit.tool if hit else None,
+                    )
+                )
     return out
 
 
@@ -173,5 +184,10 @@ def summarize(prov: Provenance, turns: list[Turn]) -> dict:
             f["unattributed"] += 1
         elif x.turn:
             per_turn[x.turn] = per_turn.get(x.turn, 0) + 1
-    return {"added_lines": prov.total, "unattributed": prov.unattributed,
-            "attributed_rate": round(prov.rate(), 4), "per_turn": per_turn, "per_file": per_file}
+    return {
+        "added_lines": prov.total,
+        "unattributed": prov.unattributed,
+        "attributed_rate": round(prov.rate(), 4),
+        "per_turn": per_turn,
+        "per_file": per_file,
+    }

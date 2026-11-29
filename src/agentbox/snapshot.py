@@ -1,6 +1,8 @@
 """Repo-state snapshots taken when the agent stops, so a report shows the session as it ended,
 not the working tree as it is today (later edits would otherwise leak into old reports)."""
+
 from __future__ import annotations
+
 import json
 import zlib
 from pathlib import Path

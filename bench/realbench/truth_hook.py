@@ -6,20 +6,38 @@ to catch edits made outside the agent) it commits the whole work tree into a sha
 last changed each line, computed by git from real file states, independently of AgentBox.
 Always exits 0 and prints nothing.
 """
+
 import json
 import os
 import subprocess
 import sys
 import time
 
-LABELS = {"SessionStart": "start", "UserPromptSubmit": "external", "PostToolUse": "tool",
-          "PostToolUseFailure": "tool", "Stop": "stop"}
+LABELS = {
+    "SessionStart": "start",
+    "UserPromptSubmit": "external",
+    "PostToolUse": "tool",
+    "PostToolUseFailure": "tool",
+    "Stop": "stop",
+}
 
 
 def git(work, *a):
-    return subprocess.run(["git", f"--git-dir={os.path.join(work, '.git-truth')}", f"--work-tree={work}",
-                           "-c", "user.name=truth", "-c", "user.email=truth@local", *a],
-                          capture_output=True, text=True, timeout=30)
+    return subprocess.run(
+        [
+            "git",
+            f"--git-dir={os.path.join(work, '.git-truth')}",
+            f"--work-tree={work}",
+            "-c",
+            "user.name=truth",
+            "-c",
+            "user.email=truth@local",
+            *a,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
 
 
 def main():
@@ -28,8 +46,16 @@ def main():
     work = p.get("cwd") or ""
     if ev not in LABELS or not os.path.isdir(os.path.join(work, ".git-truth")):
         return
-    msg = json.dumps({"kind": LABELS[ev], "event": ev, "tool_use_id": p.get("tool_use_id"),
-                      "tool": p.get("tool_name"), "session": p.get("session_id"), "ts": time.time()})
+    msg = json.dumps(
+        {
+            "kind": LABELS[ev],
+            "event": ev,
+            "tool_use_id": p.get("tool_use_id"),
+            "tool": p.get("tool_name"),
+            "session": p.get("session_id"),
+            "ts": time.time(),
+        }
+    )
     for attempt in range(40):  # parallel tool calls fire hooks at once: queue on git's index lock
         r = git(work, "add", "-A")
         if r.returncode == 0:

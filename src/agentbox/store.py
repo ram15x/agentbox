@@ -1,5 +1,7 @@
 """SQLite store. Raw (redacted) hook payloads are the source of truth; everything else is derived."""
+
 from __future__ import annotations
+
 import os
 import sqlite3
 from pathlib import Path
@@ -92,7 +94,7 @@ def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection
                     con.execute("ALTER TABLE sessions ADD COLUMN agent TEXT")
                 cols = {r[1] for r in con.execute("PRAGMA table_info(snapshots)")}
                 for col, typ in (("event_id", "INTEGER"), ("kind", "TEXT"), ("digest", "TEXT")):
-                    if col not in cols:   # upgrading a v2 store
+                    if col not in cols:  # upgrading a v2 store
                         con.execute(f"ALTER TABLE snapshots ADD COLUMN {col} {typ}")
                 con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             con.execute("COMMIT")
@@ -112,8 +114,9 @@ def resolve_session(con: sqlite3.Connection, prefix: str) -> str:
         if row is None:
             raise KeyError("no sessions recorded yet")
         return row["session_id"]
-    rows = con.execute("SELECT session_id FROM sessions WHERE session_id LIKE ? ORDER BY start_ts DESC",
-                       (prefix + "%",)).fetchall()
+    rows = con.execute(
+        "SELECT session_id FROM sessions WHERE session_id LIKE ? ORDER BY start_ts DESC", (prefix + "%",)
+    ).fetchall()
     if not rows:
         raise KeyError(f"no session matches {prefix!r}")
     if len(rows) > 1:

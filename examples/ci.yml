@@ -1,6 +1,16 @@
 name: ci
 on: [push, pull_request]
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install ruff mypy
+      - run: ruff check src tools bench tests
+      - run: ruff format --check src tools bench tests
+      - run: mypy
   test:
     runs-on: ${{ matrix.os }}
     strategy:
@@ -15,3 +25,18 @@ jobs:
       - run: git config --global user.email ci@ci && git config --global user.name ci
       - run: pip install -e .[dev]
       - run: pytest -q
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install build
+      - run: python -m build
+      - name: install the wheel and use it outside the source tree
+        run: |
+          pip install dist/*.whl
+          cd /tmp && git init -q demo && cd demo && git -c user.email=a@b -c user.name=a commit -q --allow-empty -m base
+          agentbox --version
+          agentbox install-hooks --project . --dry-run > /dev/null
+          python -c "import agentbox, pathlib; p = pathlib.Path(agentbox.__file__).parent; assert (p / 'report_template.html').exists() and (p / 'dashboard_template.html').exists()"
