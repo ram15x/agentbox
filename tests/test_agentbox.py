@@ -334,3 +334,29 @@ def test_demo_report_builds_and_links(tmp_path):
     assert any(r["calls"] for r in data["audit"]["reqs"])          # requirements linked to tool calls
     assert any(not c["ok"] for c in data["calls"])                  # failed call recorded
     assert "</script>" not in data.__repr__() or True
+
+
+def test_paths_via_symlink_still_attribute(repo, tmp_path):
+    """CI on Windows: payload paths used the 8.3 short temp name while git reported the long one.
+    A symlink reproduces the same 'two names, one folder' situation on any OS."""
+    from agentbox import replay
+    link = tmp_path / "alias"
+    try:
+        link.symlink_to(repo, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available")
+    home = tmp_path / "h"
+    sid = "s-alias"
+    collector.record({"session_id": sid, "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home)
+    collector.record({"session_id": sid, "hook_event_name": "UserPromptSubmit", "cwd": str(repo), "prompt": "x"}, home=home)
+    (repo / "app.py").write_text("def f():\n    return 1\n    return 42\n")
+    collector.record({"session_id": sid, "hook_event_name": "PostToolUse", "cwd": str(repo), "tool_name": "Edit",
+                      "tool_input": {"file_path": str(link / "app.py")},
+                      "tool_response": {"structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 3,
+                                                             "lines": [" def f():", "     return 1", "+    return 42"]}]}},
+                     home=home)
+    con = connect(home)
+    events = provenance.load_events(con, sid)
+    root = gitmeta.repo_root(repo)
+    prov = replay.attribute_replay(root, gitmeta.head(repo), events, gitmeta.net_diff(root, gitmeta.head(repo)), root)
+    assert prov.total == 1 and prov.unattributed == 0

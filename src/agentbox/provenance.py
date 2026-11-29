@@ -9,6 +9,7 @@ not hide it.
 from __future__ import annotations
 import json
 import os
+from pathlib import Path
 from dataclasses import dataclass, field
 
 from . import diffparse
@@ -90,6 +91,9 @@ def _patch_added(tr: dict):
 
 
 def _rel(path: str, root: str | None) -> str:
+    """Repo-relative POSIX path. Payload paths and git's repo root can name the same folder
+    differently (Windows 8.3 short names such as RUNNER~1, symlinks, drive-letter case), so a plain
+    prefix check is tried first and the resolved real paths second."""
     if not path:
         return ""
     p = path.replace("\\", "/")
@@ -97,6 +101,17 @@ def _rel(path: str, root: str | None) -> str:
         r = root.replace("\\", "/").rstrip("/") + "/"
         if p.lower().startswith(r.lower()):
             return p[len(r):]
+        if os.path.isabs(path):
+            try:
+                rp, rr = Path(path).resolve(), Path(root).resolve()
+                return rp.relative_to(rr).as_posix()
+            except (OSError, ValueError, RuntimeError):
+                pass
+            try:  # resolve() cannot expand a short name for a file that no longer exists: resolve its folder
+                rp = Path(path).parent.resolve() / Path(path).name
+                return rp.relative_to(Path(root).resolve()).as_posix()
+            except (OSError, ValueError, RuntimeError):
+                pass
     return p.lstrip("/") if not os.path.isabs(path) else p
 
 
