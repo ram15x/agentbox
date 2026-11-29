@@ -9,8 +9,7 @@ It records what an agent was asked, what it did, and what changed, then answers 
 Everything stays on your machine (SQLite in `~/.agentbox`). Standard library only. No network.
 
 ## Status: first slice, not validated on real sessions
-- 14 unit/integration tests pass against **simulated** hook payloads.
-- Real payload field names (`prompt`, `tool_use_id`, ...) are read defensively but **not yet verified against a live Claude Code session**. Do that first (below).
+- 19 tests pass. Payload field names verified against 2 real Claude Code sessions (`docs/RAW_PAYLOADS.md`).
 - The PR Intent Audit adapter is written but **not yet run end to end**.
 
 ## Quick start (use a scratch repo, not a real one)
@@ -25,9 +24,9 @@ agentbox report <session-prefix> --out report.html
 ```
 Optional intent audit: `set AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` (and `AGENTBOX_PR_AUDIT_PYTHON` if its deps live in another interpreter), then `agentbox audit <session>`.
 
-## How provenance works (and where it is weak)
-For each Edit/MultiEdit/Write call we know the text the agent inserted. Each added line in the final `git diff <session-start HEAD>` is attributed to the **latest** recorded call that inserted an identical non-blank line in that file. Lines nothing explains are reported as **unattributed** (shell commands, formatters, human edits, lost events). The report shows that rate instead of hiding it.
-Known limits: identical lines inserted by several calls resolve to the latest; edits made via Bash are invisible; a dirty tree at session start pollutes the diff (flagged); mid-session joins are flagged.
+## How provenance works
+v2 (`src/agentbox/replay.py`, CLI default) replays each recorded Edit/Write patch (`structuredPatch`) and Bash heredoc onto a per-line ownership map starting from the session's base commit, then aligns with the real file; anything that does not align is reported as **unattributed**. v1 (`provenance.py`) matches identical line text to the latest call and is kept as the baseline.
+On 900 simulated sessions with known answers v2 beats v1 in every category (e.g. heredoc writes 100% vs 49% line accuracy; 15% lost events 96% vs 73%). It is a simulation: real-world accuracy is **not measured**. Tables, CIs and caveats: `docs/EVIDENCE.md`, `bench/results/planted_results.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
 
 ## Privacy
 Best-effort secret redaction runs before storage (API keys, tokens, private keys, `*_KEY=` assignments). It is a regex filter, **not a guarantee**. The collector never touches the network and always exits 0 so it cannot break your agent.

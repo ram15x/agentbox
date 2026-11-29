@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from . import audit as audit_mod
-from . import gitmeta, provenance, report
+from . import gitmeta, provenance, replay, report
 from .store import connect, resolve_session
 
 HOOK_EVENTS = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop"]
@@ -51,14 +51,14 @@ def _load(con, prefix):
     return sid, s, ev, turns, inserts
 
 
-def _prov(s, inserts, base=None):
+def _prov(s, ev, base=None):
     repo = s.get("repo_root")
     if not repo:
         raise SystemExit("session was not inside a git repo; no diff to attribute")
     b = base or s.get("head_start")
     if not b:
         raise SystemExit("no base commit recorded for this session; pass --base")
-    return provenance.attribute(gitmeta.net_diff(repo, b), inserts), b
+    return replay.attribute_replay(repo, b, ev, gitmeta.net_diff(repo, b), repo), b
 
 
 def cmd_show(a):
@@ -73,7 +73,7 @@ def cmd_show(a):
 def cmd_prov(a):
     con = connect()
     sid, s, ev, turns, inserts = _load(con, a.session)
-    prov, b = _prov(s, inserts, a.base)
+    prov, b = _prov(s, ev, a.base)
     sm = provenance.summarize(prov, turns)
     print(json.dumps(sm, indent=2) if a.json else
           f"{sm['added_lines']} added lines, {sm['attributed_rate']*100:.1f}% attributed, {sm['unattributed']} unattributed")
@@ -99,7 +99,7 @@ def cmd_audit(a):
 def cmd_report(a):
     con = connect()
     sid, s, ev, turns, inserts = _load(con, a.session)
-    prov, b = _prov(s, inserts, a.base)
+    prov, b = _prov(s, ev, a.base)
     sm = provenance.summarize(prov, turns)
     tools: dict = {}
     for e in ev:

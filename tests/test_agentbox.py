@@ -207,3 +207,50 @@ def test_structured_patch_excludes_context_lines(repo, tmp_path):
     con = connect(home)
     turns, inserts = provenance.turns_and_inserts(provenance.load_events(con, sid), str(repo))
     assert inserts[0].lines == {"return 2"}
+
+
+def test_replay_distinguishes_repeated_lines(repo, tmp_path):
+    """v1 (text match) cannot tell two identical `pass` lines apart; patch replay can."""
+    from agentbox import replay
+    home = tmp_path / "h"
+    sid = "s-rep"
+    ev(home, sid, "SessionStart", repo)
+    ev(home, sid, "UserPromptSubmit", repo, prompt="one")
+    (repo / "app.py").write_text("def f():\n    return 1\n    pass\n")
+    ev(home, sid, "PostToolUse", repo, tool_name="Edit", tool_use_id="t1",
+       tool_input={"file_path": str(repo / "app.py"), "old_string": "    return 1", "new_string": "    return 1\n    pass"},
+       tool_response={"structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 3,
+                                           "lines": [" def f():", "     return 1", "+    pass"]}]})
+    ev(home, sid, "UserPromptSubmit", repo, prompt="two")
+    (repo / "app.py").write_text("def f():\n    return 1\n    pass\n    pass\n")
+    ev(home, sid, "PostToolUse", repo, tool_name="Edit", tool_use_id="t2",
+       tool_input={"file_path": str(repo / "app.py"), "old_string": "    pass", "new_string": "    pass\n    pass"},
+       tool_response={"structuredPatch": [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 4,
+                                           "lines": [" def f():", "     return 1", "     pass", "+    pass"]}]})
+    con = connect(home)
+    events = provenance.load_events(con, sid)
+    prov = replay.attribute_replay(str(repo), gitmeta.head(repo), events, gitmeta.net_diff(str(repo), gitmeta.head(repo)), str(repo))
+    turns = [x.turn for x in prov.lines if x.text.strip() == "pass"]
+    assert sorted(turns) == [1, 2]
+
+
+def test_replay_real_capture_shape_and_unattributed_external(repo, tmp_path):
+    from agentbox import replay
+    home = tmp_path / "h"
+    sid = "s-ext"
+    ev(home, sid, "SessionStart", repo)
+    ev(home, sid, "UserPromptSubmit", repo, prompt="x")
+    (repo / "app.py").write_text("def f():\n    return 1  # edited outside\n")
+    con = connect(home)
+    events = provenance.load_events(con, sid)
+    prov = replay.attribute_replay(str(repo), gitmeta.head(repo), events, gitmeta.net_diff(str(repo), gitmeta.head(repo)), str(repo))
+    assert prov.lines and all(x.event_id is None for x in prov.lines)
+
+
+def test_benchmark_smoke(tmp_path):
+    import subprocess as sp, sys as _s
+    root = Path(__file__).resolve().parents[1]
+    r = sp.run([_s.executable, str(root / "bench" / "planted.py"), "--n", "2", "--out", str(tmp_path / "res")],
+               capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-500:]
+    assert (tmp_path / "res" / "planted_results.md").exists()

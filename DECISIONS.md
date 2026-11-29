@@ -30,3 +30,8 @@
 ## 2026-11-29 (d) After capture 2
 - Provenance uses structuredPatch '+' lines for Edit/Write when present; falls back to tool_input text.
 - Validation so far: n=2 sessions, 11 lines, 100% attributed. Not evidence of accuracy. Next: planted-edit benchmark with known answers (repeated identical lines, reverted edits, formatter changes, shell sed edits).
+
+## 2026-11-29 (e) Benchmark + replay
+- Added bench/planted.py (ground truth by construction, 9 categories incl. adversarial) and replay.py (v2, now CLI default; v1 kept as baseline).
+- n=900 simulated: v2 >= v1 everywhere; weakest: lost events (81% of sessions fully right), mixed/heavy-repeat human edits (88%).
+- Not claimed: real-world accuracy. Needs real sessions with labelled ground truth.
