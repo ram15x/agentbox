@@ -261,7 +261,7 @@ def write_report(results: dict, out: Path) -> Path:
     md += [
         "",
         "Small samples: a p-value above 0.05 means *no evidence of a difference*, not *no difference*. "
-        "With 5 runs per variant only large effects can show up.",
+        f"With {spec.get('runs', 5)} runs per variant only large effects can show up.",
     ]
     (out / "experiment.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     # HTML: per-run session reports + an overview page in the same visual language

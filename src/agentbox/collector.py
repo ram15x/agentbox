@@ -125,6 +125,25 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
         con.close()
 
 
+def _log_failure(exc: BaseException, payload=None) -> None:
+    """Append one line to <home>/hook_errors.log so a silent drop can be found later (`agentbox doctor`).
+    Best effort and bounded: if even this fails, say nothing."""
+    try:
+        from .store import home_dir
+
+        path = home_dir() / "hook_errors.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > 200_000:
+            path.write_text("", encoding="utf-8")
+        ev = payload.get("hook_event_name") if isinstance(payload, dict) else None
+        tool = payload.get("tool_name") if isinstance(payload, dict) else None
+        line = f"{time.time():.0f}\t{ev}\t{tool}\t{type(exc).__name__}: {str(exc)[:200]}".replace("\n", " ")
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except BaseException:
+        pass
+
+
 def _read_stdin() -> str:
     """Hook payloads are UTF-8 JSON. `sys.stdin.read()` would decode with the locale encoding instead
     (cp1252 on Windows), which raised on characters such as CJK text and silently dropped the whole event."""
@@ -140,8 +159,8 @@ def main(argv=None) -> int:
         payload = json.loads(data) if data.strip() else {}
         if isinstance(payload, dict):
             record(payload, agent=agent)
-    except BaseException:  # fail-open: never break the agent
-        pass
+    except BaseException as e:  # fail-open: never break the agent, but leave a trace
+        _log_failure(e, locals().get("payload"))
     return 0
 
 

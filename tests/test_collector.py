@@ -211,3 +211,25 @@ def test_payload_with_text_the_locale_cannot_decode_is_still_recorded(tmp_path):
     assert r.returncode == 0 and r.stdout == b""
     db = connect(tmp_path / "h")
     assert db.execute("SELECT COUNT(*) FROM events WHERE tool_name='Edit'").fetchone()[0] == 1
+
+
+def test_failed_hook_run_leaves_a_trace_and_doctor_reports_it(tmp_path, monkeypatch, capsys):
+    """A fail-open hook must still say, afterwards, that it failed (the cp1252 bug was invisible)."""
+    monkeypatch.setenv("AGENTBOX_HOME", str(tmp_path))
+    r = subprocess.run(
+        [sys.executable, "-m", "agentbox", "hook"],
+        input=b"{ this is not json",
+        env={
+            **os.environ,
+            "AGENTBOX_HOME": str(tmp_path),
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        },
+        capture_output=True,
+        timeout=30,
+    )
+    assert r.returncode == 0 and r.stdout == b""
+    assert "JSONDecodeError" in (tmp_path / "hook_errors.log").read_text()
+    from agentbox import doctor
+
+    doctor.run(None, False)
+    assert "failed and may have lost an event" in capsys.readouterr().out

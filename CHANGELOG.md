@@ -2,7 +2,13 @@
 
 All dates 2026-11-29. Each version was driven by something measured; the reason is in brackets.
 
+## 1.0.0
+- **Failed hook runs are no longer invisible.** The hook still never breaks the agent, but now appends the error to `~/.agentbox/hook_errors.log` (bounded at 200 KB) and `agentbox doctor` shows how many runs failed and the last error. [The cp1252 bug in 0.6.1 was silent for the whole project and was only found by comparing against a second recorder.]
+- **Real-world evidence added** for the open-source suite (96/96 lines, 5/5 sessions after the 0.6.1 fix), the Claude Code HTTP-hook path, and a first real Sonnet-vs-Haiku experiment (3/3 vs 3/3, no detectable difference). The Codex, Gemini CLI and Cursor adapters are still untested on real sessions.
+- MIT licence.
+
 ## 0.6.1
+- Experiment report states the real number of runs (it always said 5).
 - **Fixed silent event loss on Windows.** The hook read its input through the system text codec (cp1252), not UTF-8. Any payload containing text that codec cannot decode, for example CJK characters in a file the agent edited, raised an error that the fail-open handler swallowed, so the event was never stored. [Found by the open-source benchmark: one session scored 12 of 37 lines, because both of the main agent's edits to a test file were dropped. The 12 practice repos were pure ASCII, so the first benchmark never hit it.] Regression test added; the same fix applied to the capture and truth-recorder scripts.
 
 ## 0.6.0

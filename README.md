@@ -67,10 +67,14 @@ Hook overhead per tool call with HTTP hooks (`install-hooks --http`, Claude Code
 |---|---|---|
 | v0.2 (run 1) | 123/159 = 77% (95% CI 70-83%) | 8/12 |
 | v0.3 (run 2) | 148/148 = 100% (95% CI 97.5-100%) | 12/12 (95% CI 76-100%) |
+| v0.6.0, open-source repo (run 3) | 88/113 = 78% (95% CI 69-85%) | 4/5 |
+| v0.6.1, open-source repo (run 4) | 96/96 = 100% (95% CI 96-100%) | 5/5 (95% CI 57-100%) |
+
+Runs 3 and 4 use five scenarios on a real open-source codebase (pallets/itsdangerous 2.2.0): parallel edits, a subagent, a feature with tests, a script-driven edit and a five-step session with a person's edit. Run 3 found a bug the practice repos could not: on Windows the hook decoded its input with cp1252 instead of UTF-8, so any Edit on a file containing non-ASCII text was silently dropped (one session scored 12 of 37 lines). Fixed in v0.6.1 with a regression test; run 4 is the same five scenarios after the fix. Both runs are in `bench/realbench/results/`.
 
 Run 1 got every Edit and Write line right (103/103) but missed 36 of 52 lines Claude wrote through Bash: it edits files with `sed -i` and `python - <<EOF` scripts, whose hook payload carries the command, not the resulting text. AgentBox never named a wrong call; it reported those lines as unexplained. v0.3 records the repo state after every call that can change files invisibly and before every prompt, and credits the call with what changed. Run 2: Edit 67/67, Write 39/39, Bash 38/38, and the 4 lines a person or formatter changed between prompts correctly not credited to the agent.
 
-Read this carefully: for Bash lines v0.3 now works the way the ground truth does (compare states after the call), so run 2 shows the recording works, not that an independent method agrees; Edit and Write lines are still attributed from patches, independently of the truth. It is one model, one small practice codebase and 12 sessions; the parallel-tool-call and subagent paths were not exercised. Results: `bench/realbench/results/`. Reproduce: `python bench/realbench/run.py`.
+Read this carefully: for Bash lines v0.3 now works the way the ground truth does (compare states after the call), so run 2 shows the recording works, not that an independent method agrees; Edit and Write lines are still attributed from patches, independently of the truth. It is one model (Claude Code with Sonnet), 17 sessions across two codebases, all on Windows; five of them exercise subagents and parallel edits, but there is one session each, so a rarer failure could still be hiding. Results: `bench/realbench/results/`. Reproduce: `python bench/realbench/run.py`.
 
 ## Architecture
 Adapters turn each agent's hook payloads into one event shape; the collector redacts and stores them in SQLite and records repo-state snapshots where a payload cannot say what changed; provenance replays patches and states onto a per-line ownership map. Diagrams, data model, the recording sequence and security notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -109,7 +113,9 @@ Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, a
 `src/agentbox/` collector, store, redaction, snapshots, provenance v1/v2, audit adapter, report and dashboard, local server, CLI · `bench/` planted-edit benchmark and results · `tools/` hook shim, demo generator, Day-1 payload capture and replay · `docs/` evidence, raw payload notes, prior art · `DECISIONS.md` how the plan changed and why.
 
 ## Not built
-Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), real-session numbers on larger codebases and other models, real sessions recorded from Codex CLI, Gemini CLI and Cursor.
+Real sessions recorded from Codex CLI, Gemini CLI and Cursor: their adapters follow each tool's documentation and are covered by tests, but have never seen a real payload (none of them was installed on the test machine). Real-session numbers on larger codebases and on other models.
+
+The experiment mode ran once for real (Claude Code, Sonnet vs Haiku, 3 runs each, one small task): both passed 3/3, so it shows no difference, which is all 3 runs could show. See `bench/realbench/results/experiment_sonnet_vs_haiku.md`.
 
 ## Licence
 MIT, see [LICENSE](LICENSE).

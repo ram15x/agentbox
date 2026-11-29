@@ -146,6 +146,17 @@ def run(project: str | None, user: bool) -> int:
         )
     except (OSError, sqlite3.Error) as e:
         rep.line(False, f"Store {db_path(h)} is not usable", str(e))
+    log = h / "hook_errors.log"
+    if log.exists() and log.stat().st_size:
+        rows = [x for x in log.read_text(encoding="utf-8", errors="replace").splitlines() if x]
+        ts, ev, tool, err = (rows[-1].split("\t") + ["", "", "", ""])[:4]
+        rep.line(
+            None,
+            f"{len(rows)} hook run{'' if len(rows) == 1 else 's'} failed and may have lost an event",
+            f"last: {_fmt(float(ts) if ts.isdigit() else None)} {ev} {tool or ''}: {err} (see {log})",
+        )
+    else:
+        rep.line(True, "No failed hook runs recorded")
     found = [check_agent(rep, agent, project, user) for agent in hooks.SPEC]
     if not any(found):
         rep.line(
