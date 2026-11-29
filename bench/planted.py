@@ -181,6 +181,16 @@ class Scenario:
             self.emit("PostToolUse", tool_name="Bash", tool_input={"command": cmd}, tool_response={"stdout": ""})
         self.visible.add(owner)
 
+    def a_append(self):
+        f = self.rng.choice(list(self.files))
+        add = [self.newline() for _ in range(self.rng.randint(1, 3))]
+        self.aid += 1
+        owner = ("a", self.aid)
+        self.apply(f, self.texts(f) + [""] + add if False else self.texts(f) + add, owner)
+        cmd = f"cat >> {f} <<'EOF'\n" + "\n".join(add) + "\nEOF"
+        self.emit("PostToolUse", tool_name="Bash", tool_input={"command": cmd}, tool_response={"stdout": ""})
+        self.visible.add(owner)
+
     def a_sed(self):
         f = self.rng.choice(list(self.files))
         t = self.texts(f)
@@ -217,7 +227,7 @@ class Scenario:
                 self.turns += 1
                 self.emit("UserPromptSubmit", prompt=f"turn {self.turns}")
             k = self.rng.choices(kinds, [weights[x] for x in kinds])[0]
-            {"edit": self.a_edit, "delete": lambda: self.a_edit(True), "write": self.a_write, "heredoc": self.a_heredoc,
+            {"edit": self.a_edit, "delete": lambda: self.a_edit(True), "write": self.a_write, "heredoc": self.a_heredoc, "append": self.a_append,
              "sed": self.a_sed, "format": self.a_format, "human": self.a_human}[k]()
 
     # --- scoring
@@ -230,9 +240,9 @@ CATEGORIES = {
     "unique_edits": (0.0, {"edit": 4, "write": 2}, None),
     "repeated_lines": (0.7, {"edit": 4, "write": 2, "delete": 1}, None),
     "reverts": (0.3, {"edit": 4, "delete": 3}, None),
-    "heredoc_writes": (0.3, {"heredoc": 3, "edit": 2}, None),
+    "heredoc_writes": (0.3, {"heredoc": 3, "append": 2, "edit": 2}, None),
     "invisible_changes": (0.3, {"edit": 3, "sed": 1, "format": 1, "human": 1}, None),
-    "mixed": (0.35, {"edit": 3, "write": 1, "heredoc": 1, "delete": 1, "sed": 1, "format": 1, "human": 1}, None),
+    "mixed": (0.35, {"edit": 3, "write": 1, "heredoc": 1, "append": 1, "delete": 1, "sed": 1, "format": 1, "human": 1}, None),
     # adversarial: things that happen to real hook streams
     "heavy_repeats_human": (0.9, {"edit": 4, "write": 1, "human": 2, "sed": 1}, None),
     "events_out_of_order": (0.5, {"edit": 5, "write": 1}, "swap"),

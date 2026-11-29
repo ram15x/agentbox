@@ -44,20 +44,19 @@
   "correct": 529
  },
  "heredoc_writes/v1_nopatch": {
-  "correct": 578,
-  "wrong_call": 618
+  "correct": 674,
+  "wrong_call": 512
  },
  "heredoc_writes/v1_patch": {
-  "correct": 591,
-  "wrong_call": 605
+  "correct": 693,
+  "wrong_call": 493
  },
  "heredoc_writes/v2_nopatch": {
-  "correct": 1188,
-  "wrong_call": 5,
-  "missed": 3
+  "correct": 1176,
+  "missed": 10
  },
  "heredoc_writes/v2_replay": {
-  "correct": 1196
+  "correct": 1186
  },
  "invisible_changes/v1_nopatch": {
   "correct": 839,
@@ -79,25 +78,24 @@
   "false_claim": 1
  },
  "mixed/v1_nopatch": {
-  "correct": 625,
-  "false_claim": 131,
-  "wrong_call": 148
+  "correct": 669,
+  "false_claim": 113,
+  "wrong_call": 137
  },
  "mixed/v1_patch": {
-  "correct": 731,
-  "false_claim": 91,
-  "wrong_call": 82
+  "correct": 767,
+  "false_claim": 72,
+  "wrong_call": 80
  },
  "mixed/v2_nopatch": {
-  "correct": 834,
-  "false_claim": 47,
+  "correct": 839,
+  "false_claim": 56,
   "missed": 19,
-  "wrong_call": 4
+  "wrong_call": 5
  },
  "mixed/v2_replay": {
-  "correct": 881,
-  "false_claim": 22,
-  "missed": 1
+  "correct": 901,
+  "false_claim": 18
  },
  "heavy_repeats_human/v1_nopatch": {
   "correct": 613,

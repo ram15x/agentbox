@@ -254,3 +254,25 @@ def test_benchmark_smoke(tmp_path):
                capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-500:]
     assert (tmp_path / "res" / "planted_results.md").exists()
+
+
+def test_replay_heredoc_append_real_command(repo, tmp_path):
+    """Real capture: `cat >> test_slug.py <<'EOF' ...` after a `cat > slug.py <<'EOF'` in one failing Bash call."""
+    from agentbox import replay
+    home = tmp_path / "h"
+    sid = "s-app"
+    ev(home, sid, "SessionStart", repo)
+    ev(home, sid, "UserPromptSubmit", repo, prompt="x")
+    (repo / "app.py").write_text("def f():\n    return 1\ndef g():\n    return 2\n")
+    (repo / "t.py").write_text("import app\ndef test_g():\n    assert app.g() == 2\n")
+    cmd = ("cat > app.py <<'EOF'\ndef f():\n    return 1\ndef g():\n    return 2\nEOF\n"
+           "cat >> t.py <<'EOF'\ndef test_g():\n    assert app.g() == 2\nEOF\nls does-not-exist")
+    ev(home, sid, "PostToolUseFailure", repo, tool_name="Bash", tool_use_id="t1", tool_input={"command": cmd}, error="Exit code 2")
+    (repo / "t.py").write_text("import app\n")
+    git(repo, "add", "t.py"); git(repo, "commit", "-qm", "t")
+    (repo / "t.py").write_text("import app\ndef test_g():\n    assert app.g() == 2\n")
+    con = connect(home)
+    events = provenance.load_events(con, sid)
+    base = gitmeta.head(repo)
+    prov = replay.attribute_replay(str(repo), base, events, gitmeta.net_diff(str(repo), base), str(repo))
+    assert prov.lines and all(x.tool == "Bash" for x in prov.lines if x.path == "t.py")

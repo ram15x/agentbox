@@ -17,7 +17,7 @@ from . import diffparse
 from .gitmeta import _check_ref
 from .provenance import EDIT_TOOLS, LineProv, Provenance, _rel
 
-HEREDOC = re.compile(r"cat\s*>\s*(\"[^\"\n]+\"|'[^'\n]+'|[^\s<>|;&]+)\s*<<-?\s*['\"]?(\w+)['\"]?[ \t]*\n(.*?)\n\2[ \t]*(?:\n|$)", re.S)
+HEREDOC = re.compile(r"cat\s*(>>?)\s*(\"[^\"\n]+\"|'[^'\n]+'|[^\s<>|;&]+)\s*<<-?\s*['\"]?(\w+)['\"]?[ \t]*\n(.*?)\n\3[ \t]*(?:\n|$)", re.S)
 
 
 def _unquote(s: str) -> str:
@@ -137,9 +137,14 @@ def replay(events, repo: str, base: str, root: str | None = None):
                     files[rel] = apply_text(st, cur.split("\n"), owner)
         elif ev in ("PostToolUse", "PostToolUseFailure") and e.get("tool_name") == "Bash":
             for m in HEREDOC.finditer(str(ti.get("command") or "")):
-                rel = _rel(_unquote(m.group(1)), root) if _unquote(m.group(1)).startswith("/") or ":" in _unquote(m.group(1)) \
-                    else _unquote(m.group(1)).lstrip("./")
-                files[rel] = apply_text(get(rel), m.group(3).split("\n"), owner)
+                target, body = _unquote(m.group(2)), m.group(4)
+                rel = _rel(target, root) if (target.startswith("/") or ":" in target) else target.lstrip("./")
+                cur = get(rel)
+                lines = body.split("\n")
+                if m.group(1) == ">>":
+                    files[rel] = cur + [[t, owner] for t in lines]
+                else:
+                    files[rel] = apply_text(cur, lines, owner)
     return files
 
 

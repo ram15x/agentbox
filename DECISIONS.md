@@ -35,3 +35,4 @@
 - Added bench/planted.py (ground truth by construction, 9 categories incl. adversarial) and replay.py (v2, now CLI default; v1 kept as baseline).
 - n=900 simulated: v2 >= v1 everywhere; weakest: lost events (81% of sessions fully right), mixed/heavy-repeat human edits (88%).
 - Not claimed: real-world accuracy. Needs real sessions with labelled ground truth.
+- First v2 run on the REAL captures attributed only 6/11 lines: the real agent used `cat >> file <<EOF` (append) which the heredoc parser missed. Fixed (parser + simulator now include appends); real captures back to 11/11. Lesson: the simulator only knows what I thought of; real captures keep finding gaps, so every new real session should be replayed.

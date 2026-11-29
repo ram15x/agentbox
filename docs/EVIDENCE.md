@@ -12,9 +12,9 @@ Method v1 (`provenance.py`, kept as the baseline): attribute each added line to 
 | unique edits | 100% | 100% | 100/100 | 100/100 |
 | repeated identical lines | 88% | 100% | 46/100 | 100/100 |
 | reverts | 99% | 100% | 93/100 | 100/100 |
-| heredoc writes | 49% | 100% | 8/100 | 100/100 |
+| heredoc writes and appends | 58% | 100% | 14/100 | 100/100 |
 | invisible changes (sed, formatter, human) | 94% | 99.9% | 62/100 | 99/100 |
-| mixed | 81% | 97.5% | 42/100 | 88/100 |
+| mixed | 84% | 98% | 49/100 | 91/100 |
 | heavy repeats + human edits | 84% | 96% | 40/100 | 88/100 |
 | events out of order | 92% | 99% | 48/100 | 94/100 |
 | 15% of events lost | 73% | 96% | 26/100 | 81/100 |

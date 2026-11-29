@@ -33,10 +33,10 @@ seed=7, scenarios per category=100, 3-8 actions each. Synthetic sessions with pa
 
 | method | lines | correct | wrong call | missed | false claim | line acc (95% CI) | scenarios fully correct (95% CI) |
 |---|---|---|---|---|---|---|---|
-| v1_nopatch | 1196 | 578 | 618 | 0 | 0 | 0.483 (0.455-0.512) | 6/100 = 0.06 (0.03-0.12) |
-| v1_patch | 1196 | 591 | 605 | 0 | 0 | 0.494 (0.466-0.522) | 8/100 = 0.08 (0.04-0.15) |
-| v2_nopatch | 1196 | 1188 | 5 | 3 | 0 | 0.993 (0.987-0.997) | 97/100 = 0.97 (0.92-0.99) |
-| v2_replay | 1196 | 1196 | 0 | 0 | 0 | 1.000 (0.997-1.000) | 100/100 = 1.00 (0.96-1.00) |
+| v1_nopatch | 1186 | 674 | 512 | 0 | 0 | 0.568 (0.540-0.596) | 11/100 = 0.11 (0.06-0.19) |
+| v1_patch | 1186 | 693 | 493 | 0 | 0 | 0.584 (0.556-0.612) | 14/100 = 0.14 (0.09-0.22) |
+| v2_nopatch | 1186 | 1176 | 0 | 10 | 0 | 0.992 (0.985-0.995) | 96/100 = 0.96 (0.90-0.98) |
+| v2_replay | 1186 | 1186 | 0 | 0 | 0 | 1.000 (0.997-1.000) | 100/100 = 1.00 (0.96-1.00) |
 
 ## invisible_changes
 
@@ -51,10 +51,10 @@ seed=7, scenarios per category=100, 3-8 actions each. Synthetic sessions with pa
 
 | method | lines | correct | wrong call | missed | false claim | line acc (95% CI) | scenarios fully correct (95% CI) |
 |---|---|---|---|---|---|---|---|
-| v1_nopatch | 904 | 625 | 148 | 0 | 131 | 0.691 (0.661-0.721) | 24/100 = 0.24 (0.17-0.33) |
-| v1_patch | 904 | 731 | 82 | 0 | 91 | 0.809 (0.782-0.833) | 42/100 = 0.42 (0.33-0.52) |
-| v2_nopatch | 904 | 834 | 4 | 19 | 47 | 0.923 (0.903-0.938) | 68/100 = 0.68 (0.58-0.76) |
-| v2_replay | 904 | 881 | 0 | 1 | 22 | 0.975 (0.962-0.983) | 88/100 = 0.88 (0.80-0.93) |
+| v1_nopatch | 919 | 669 | 137 | 0 | 113 | 0.728 (0.698-0.756) | 29/100 = 0.29 (0.21-0.39) |
+| v1_patch | 919 | 767 | 80 | 0 | 72 | 0.835 (0.809-0.857) | 49/100 = 0.49 (0.39-0.59) |
+| v2_nopatch | 919 | 839 | 5 | 19 | 56 | 0.913 (0.893-0.929) | 64/100 = 0.64 (0.54-0.73) |
+| v2_replay | 919 | 901 | 0 | 0 | 18 | 0.980 (0.969-0.988) | 91/100 = 0.91 (0.84-0.95) |
 
 ## heavy_repeats_human
 
@@ -83,4 +83,4 @@ seed=7, scenarios per category=100, 3-8 actions each. Synthetic sessions with pa
 | v2_nopatch | 1150 | 1021 | 22 | 49 | 58 | 0.888 (0.868-0.905) | 57/100 = 0.57 (0.47-0.66) |
 | v2_replay | 1150 | 1106 | 0 | 7 | 37 | 0.962 (0.949-0.971) | 81/100 = 0.81 (0.72-0.87) |
 
-Skipped lines (owner unknown/base due to alignment disagreement): {"v1_patch": 122, "v1_nopatch": 122, "v2_replay": 122, "v2_nopatch": 122}
+Skipped lines (owner unknown/base due to alignment disagreement): {"v1_patch": 119, "v1_nopatch": 119, "v2_replay": 119, "v2_nopatch": 119}

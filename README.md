@@ -26,7 +26,7 @@ Optional intent audit: `set AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` (and `A
 
 ## How provenance works
 v2 (`src/agentbox/replay.py`, CLI default) replays each recorded Edit/Write patch (`structuredPatch`) and Bash heredoc onto a per-line ownership map starting from the session's base commit, then aligns with the real file; anything that does not align is reported as **unattributed**. v1 (`provenance.py`) matches identical line text to the latest call and is kept as the baseline.
-On 900 simulated sessions with known answers v2 beats v1 in every category (e.g. heredoc writes 100% vs 49% line accuracy; 15% lost events 96% vs 73%). It is a simulation: real-world accuracy is **not measured**. Tables, CIs and caveats: `docs/EVIDENCE.md`, `bench/results/planted_results.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
+On 900 simulated sessions with known answers v2 beats v1 in every category (e.g. heredoc writes and appends 100% vs 58% line accuracy; 15% lost events 96% vs 73%). It is a simulation: real-world accuracy is **not measured**. Tables, CIs and caveats: `docs/EVIDENCE.md`, `bench/results/planted_results.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
 
 ## Privacy
 Best-effort secret redaction runs before storage (API keys, tokens, private keys, `*_KEY=` assignments). It is a regex filter, **not a guarantee**. The collector never touches the network and always exits 0 so it cannot break your agent.
