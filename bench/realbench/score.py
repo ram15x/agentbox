@@ -104,7 +104,7 @@ def score_session(con, sid, repo, cmap):
         else:
             o = "false_claim"
         res[o] += 1
-        tk = (m.get("tool") or "?") if truth else ("outside agent" if m.get("kind") == "external" else "other")
+        tk = (m.get("tool") or "?") if truth else ("outside agent" if m.get("kind") in ("external", "start") else "other")
         by_tool[tk][o] += 1
         if o != "correct":
             detail.append({"file": x.path, "line": x.line, "text": x.text[:100], "outcome": o,

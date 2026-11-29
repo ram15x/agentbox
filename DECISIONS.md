@@ -54,3 +54,4 @@
 - install-hooks merges (backup, idempotent, uninstall restores the file exactly); doctor actually runs the installed hook.
 - Server is read-only, 127.0.0.1, Host-header checked, strict CSP; it never runs the intent audit (that sends code to an LLM).
 - Rejected for now: websockets/live streaming (needs a dependency), a JS framework (single-file HTML keeps reports portable), auth on the server (local-only bind instead).
+- (j) Real-session benchmark: run 1 (v0.2) 77% of lines; Bash-made edits invisible. v0.3 records repo state after file-changing calls and before prompts; run 2 148/148. Caveat recorded: for Bash lines the method now resembles the ground truth's.

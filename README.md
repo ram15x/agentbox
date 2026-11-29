@@ -43,18 +43,31 @@ Intent audit setup: set `AGENTBOX_PR_AUDIT` to a pr-intent-audit checkout and `A
 | Claim | Evidence | Strength |
 |---|---|---|
 | Hook payload fields are read correctly | real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, n=3 sessions |
-| Provenance is accurate | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote; real-world accuracy **not measured** |
+| Provenance is accurate on real sessions | 12 real Claude Code sessions, ground truth from git blame over per-call shadow commits (`bench/realbench`): v0.2 77% of lines, v0.3 **148/148 lines, 12/12 sessions** | real, but one model, one practice repo, small n (below) |
+| Provenance holds up in hard cases | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote |
 | Provenance works on real payloads | 3 real sessions: all 25 agent-written lines attributed; 24 hand-edited settings lines correctly flagged as not written by the agent | plumbing check, not an accuracy rate |
 | Intent audit integration works | 1 real run with a real LLM judge: 4/4 requirement verdicts correct, incl. a planted missing one | n=1 |
 | No events lost when hooks fire in parallel | measured: 120 hook processes at once, 120/120 stored (before the fix: 3 of 80 lost); CI runs 30 at once | measured + regression test |
 | Old reports do not change when the repo changes later | end-of-session snapshots; test edits the repo after a session and checks the report | tested in CI |
 | The collector never breaks the agent | bad input, unwritable store, import failure: exit 0, no output | tested in CI |
-| Works on Windows and Linux | CI on both, Python 3.10 and 3.12; one live Windows session recorded end to end | real, small n |
+| Works on Windows and Linux | CI on both, Python 3.10 and 3.12; 25 live Claude Code sessions recorded end to end on Windows (1 by hand, 24 in the benchmark) | real |
 
-Hook overhead per tool call: **144 ms on Windows** (owner's laptop, Python 3.12, measured by `agentbox doctor`, including the shell it starts from), **38 ms on Linux** (container, Python 3.13; Python start-up alone is 17 ms). A session's first event also reads git: 251 ms on Windows. Most of the Windows cost is starting Python itself. `agentbox doctor` measures it on your machine.
+Hook overhead per tool call: **144 ms on Windows** (owner's laptop, Python 3.12, measured by `agentbox doctor`, including the shell it starts from), **38 ms on Linux** (container, Python 3.13; Python start-up alone is 17 ms). A session's first event also reads git: 251 ms on Windows. Since v0.3, Bash and other file-changing calls also take a state snapshot (one `git diff`; Linux 63 ms instead of 38 ms; off with `AGENTBOX_STATE_SNAPSHOTS=0`). Most of the Windows cost is starting Python itself. `agentbox doctor` measures it on your machine.
+
+## Real-session accuracy
+`bench/realbench` runs 12 Claude Code sessions (`claude -p`) on fresh practice repos: new methods, renames across files, a new module, a `sed` edit, a heredoc, docstrings, a revert, boilerplate, multi-file changes, a refactor, and a person's edit and a formatter run between prompts. A separate hook commits the whole repo into a shadow git history after every tool call and before every prompt; `git blame` over that history is the ground truth.
+
+| | lines correct | sessions fully correct |
+|---|---|---|
+| v0.2 (run 1) | 123/159 = 77% (95% CI 70-83%) | 8/12 |
+| v0.3 (run 2) | 148/148 = 100% (95% CI 97.5-100%) | 12/12 (95% CI 76-100%) |
+
+Run 1 got every Edit and Write line right (103/103) but missed 36 of 52 lines Claude wrote through Bash: it edits files with `sed -i` and `python - <<EOF` scripts, whose hook payload carries the command, not the resulting text. AgentBox never named a wrong call; it reported those lines as unexplained. v0.3 records the repo state after every call that can change files invisibly and before every prompt, and credits the call with what changed. Run 2: Edit 67/67, Write 39/39, Bash 38/38, and the 4 lines a person or formatter changed between prompts correctly not credited to the agent.
+
+Read this carefully: for Bash lines v0.3 now works the way the ground truth does (compare states after the call), so run 2 shows the recording works, not that an independent method agrees; Edit and Write lines are still attributed from patches, independently of the truth. It is one model, one small practice codebase and 12 sessions; the parallel-tool-call and subagent paths were not exercised. Results: `bench/realbench/results/`. Reproduce: `python bench/realbench/run.py`.
 
 ## How provenance works
-**v2** (`src/agentbox/replay.py`, used everywhere): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`) and Bash heredoc (`cat > f`, `cat >> f`) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the file as it was when the agent stopped. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
+**v2** (`src/agentbox/replay.py`, used everywhere): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`), every recorded repo state after a Bash or other file-changing call (falling back to parsing `cat > f` / `cat >> f` heredocs), and every state before a prompt (owned by nobody) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the file as it was when the agent stopped. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
 **v1** (`src/agentbox/provenance.py`, baseline): give each added line to the latest call that inserted identical text.
 
 Benchmark (`bench/planted.py`, 100 simulated sessions per category, seed 7; share of added lines attributed correctly):
@@ -87,4 +100,4 @@ Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, a
 `src/agentbox/` collector, store, redaction, snapshots, provenance v1/v2, audit adapter, report and dashboard, local server, CLI · `bench/` planted-edit benchmark and results · `tools/` hook shim, demo generator, Day-1 payload capture and replay · `docs/` evidence, raw payload notes, prior art · `DECISIONS.md` how the plan changed and why.
 
 ## Not built
-Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), a labelled corpus of real sessions for a real-world accuracy number, recording of non-Claude agents.
+Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), real-session numbers on larger codebases and other models, recording of non-Claude agents.
