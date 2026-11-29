@@ -173,3 +173,21 @@ def test_audit_unavailable_message(monkeypatch):
     monkeypatch.delenv("AGENTBOX_PR_AUDIT", raising=False)
     with pytest.raises(audit.AuditUnavailable):
         audit.run(".", "ask", "HEAD")
+
+
+def test_bash_heredoc_counts_even_when_command_fails(repo, tmp_path):
+    """Real capture: the agent wrote files via `cat > f <<EOF` and the call ended as PostToolUseFailure."""
+    home = tmp_path / "h"
+    sid = "s-bash"
+    ev(home, sid, "SessionStart", repo)
+    ev(home, sid, "UserPromptSubmit", repo, prompt="fix it", prompt_id="p1")
+    cmd = "cat > app.py <<'EOF'\ndef f():\n    return 1\n\ndef h():\n    return 3\nEOF\nls does-not-exist"
+    (repo / "app.py").write_text("def f():\n    return 1\n\ndef h():\n    return 3\n")
+    ev(home, sid, "PostToolUseFailure", repo, tool_name="Bash", tool_use_id="tb", tool_input={"command": cmd},
+       error="Exit code 2")
+    con = connect(home)
+    events = provenance.load_events(con, sid)
+    turns, inserts = provenance.turns_and_inserts(events, str(repo))
+    prov = provenance.attribute(gitmeta.net_diff(str(repo), gitmeta.head(repo)), inserts)
+    got = {x.text: x for x in prov.lines}
+    assert got["def h():"].tool == "Bash" and got["def h():"].turn == 1

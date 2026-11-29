@@ -14,3 +14,14 @@ Status: **not captured yet.** This file is filled from a real session in `../age
 - Is `tool_use_id` present on both Pre and Post so they can be joined? Is there a `prompt_id` on every event?
 - What does `SessionStart` give (model, source)? What does `Stop` give? Does `SessionEnd` fire on `/exit` and on closing the window?
 - Do parallel tool calls produce interleaved events? Median and max hook time in ms.
+
+---
+## Capture 1 (2026-11-29, `claude -p`, Claude Code 2.1.332, n=1 session, 8 events)
+Seen: SessionStart, UserPromptSubmit, PreToolUse x2, PostToolUse x1, PostToolUseFailure x1, Stop, SessionEnd. Hooks DO fire in `-p` mode.
+- Common: session_id, transcript_path, cwd; `prompt_id` on every event except SessionStart (use it to group a turn).
+- UserPromptSubmit has `prompt`. Tool events have `tool_use_id` (joins Pre/Post). PostToolUse adds `tool_response` and `duration_ms`.
+- Bash tool_response: stdout, stderr, interrupted, isImage, noOutputExpected.
+- PostToolUseFailure has `error` (string), `is_interrupt`, `duration_ms`; NO tool_response.
+- SessionEnd has `reason` ("other" in -p mode). Stop has last_assistant_message, background_tasks, session_crons.
+- SURPRISE: the agent wrote slug.py and test_slug.py with ONE Bash heredoc (`cat > slug.py <<'EOF'`), no Edit/Write tool. That call ended as PostToolUseFailure because a deliberate `ls does-not-exist` in the same command exited 2, although the files were written. Edit-only provenance would have attributed 0%.
+- Still unknown: Edit / Write / MultiEdit tool_response shape (not exercised), parallel tool call interleaving, SessionEnd on window close, hook overhead including Python start-up (the 0.79 ms figure is in-script time only).

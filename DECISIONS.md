@@ -21,3 +21,8 @@
 - Scratch repo lives next to this folder (`../agentbox-scratch`), not inside it, so there is no nested git repo. Its project-level `.claude/settings.json` registers the capture hook; nothing global was touched.
 - The raw capture goes to `captures/raw.jsonl` (gitignored: prompts and code).
 - Commits carry no assistant attribution lines (owner's standing instruction).
+
+## 2026-11-29 (c) After capture 1
+- Provenance now treats Bash commands (success OR failure) as insert sources by line match against the command text, because agents write files with heredocs. Lower confidence than Edit/Write; shown as tool=Bash.
+- Field names `prompt`, `tool_use_id`, `prompt_id` confirmed. Next: capture 2 forcing Edit/Write/MultiEdit to learn their tool_response shapes.
+- Transcript (`transcript_path`) is a possible completeness cross-check; not used yet.
