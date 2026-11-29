@@ -1,58 +1,69 @@
 # AgentBox
 
-Local-first flight recorder and auditor for coding-agent sessions (Claude Code hooks).
-It records what an agent was asked, what it did, and what changed, then answers two questions:
+A local flight recorder and auditor for Claude Code sessions. It answers two questions about what a coding agent did:
 
-1. **What changed, and which tool call / prompt produced each added line?** (line-level provenance)
-2. **Did the change do what was asked?** (optional, via the separate PR Intent Audit package)
+1. **Which prompt and which tool call wrote each line of the final diff?** (line-level provenance)
+2. **Did the change do what was asked?** (per-requirement verdicts from [PR Intent Audit](../pr-intent-audit), a separate project, called through an adapter)
 
-Everything stays on your machine (SQLite in `~/.agentbox`). Standard library only. No network.
+Everything stays on your machine: SQLite in `~/.agentbox`, no network, standard library only.
 
-## Status: first slice, not validated on real sessions
-- 19 tests pass. Payload field names are verified against 2 real Claude Code sessions (not more).
-- Provenance is benchmarked on simulated sessions (below); not yet on a corpus of real sessions.
-- The PR Intent Audit adapter is written but **not yet run end to end**.
+## What is actually shown (and what is not)
+| Claim | Evidence | Strength |
+|---|---|---|
+| Hook payload fields are read correctly | 2 real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, but n=2 |
+| Provenance is accurate | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote; real-world accuracy **not measured** |
+| Provenance works on real payloads | the 2 real sessions replay to 11/11 lines attributed correctly | plumbing check, not an accuracy rate |
+| Intent audit integration works | 1 real run with a real LLM judge: 4/4 requirement verdicts correct, incl. a planted missing one | n=1 |
+| Collector never breaks the agent | tests: bad input and an unwritable store both exit 0 with no output, via `python -m agentbox hook` and `tools/hook.py` | tested |
+
+Not tested yet: concurrent hook writers from parallel tool calls, a full session recorded by AgentBox's own collector on Windows, subagents.
 
 ## Quick start (use a scratch repo, not a real one)
 ```
 pip install -e .
-agentbox install-hooks --project /path/to/scratch-repo     # writes .claude/settings.json (refuses if hooks exist)
-# run a short Claude Code session in that repo, then:
-agentbox payloads --limit 10        # verify real field names match what the collector expects
+agentbox install-hooks --project path/to/scratch-repo   # prints/writes .claude/settings.json; refuses if hooks already exist
+# without pip install, use:  python <agentbox>/tools/hook.py   as the hook command (see examples/scratch-settings.json)
+# run a Claude Code session in that repo, then:
 agentbox sessions
+agentbox show <session-prefix>
 agentbox provenance <session-prefix>
 agentbox report <session-prefix> --out report.html
+agentbox payloads --limit 10          # raw (redacted) events, to check fields
 ```
-Optional intent audit: `set AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` (and `AGENTBOX_PR_AUDIT_PYTHON` if its deps live in another interpreter), then `agentbox audit <session>`.
+Intent audit: set `AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` and `AGENTBOX_PR_AUDIT_PYTHON=<its .venv python>`; keys are read from that project's `.env`. Then `agentbox audit <session>` (uses the session's prompts as the ask), or audit any repo state directly:
+```
+agentbox check --repo ../agentbox-scratch --base fbe39ca --ask examples/scratch_ask.txt
+```
 
 ## How provenance works
-Method v2 (`replay.py`, used by the CLI): start from each file as it was at the session's base commit, apply every recorded Edit/Write patch (Claude Code's `structuredPatch`) and Bash `cat > f <<EOF` heredoc in order, tagging each inserted line with the call that inserted it, then align the replayed state with the real file on disk. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**; the report shows that rate instead of hiding it.
-Method v1 (`provenance.py`, kept as the baseline): attribute each added line to the latest recorded call that inserted identical text.
+**v2** (`src/agentbox/replay.py`, CLI default): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`) and Bash heredoc (`cat > f`, `cat >> f`) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the real file on disk. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
+**v1** (`src/agentbox/provenance.py`, baseline): give each added line to the latest call that inserted identical text.
 
-## Evidence (planted-edit benchmark, `bench/planted.py`)
-900 simulated sessions (100 per category, seed 7) on real git repos, with payload shapes copied from real captures and ground truth known by construction. Full tables with Wilson CIs: `bench/results/planted_results.md`.
+Benchmark (`bench/planted.py`, 100 sessions per category, seed 7; share of added lines attributed correctly):
 
-| category | v1 line acc | v2 line acc | v1 sessions fully right | v2 sessions fully right |
-|---|---|---|---|---|
-| unique edits | 100% | 100% | 100/100 | 100/100 |
-| repeated identical lines | 88% | 100% | 46/100 | 100/100 |
-| reverts | 99% | 100% | 93/100 | 100/100 |
-| heredoc writes | 49% | 100% | 8/100 | 100/100 |
-| invisible changes (sed, formatter, human) | 94% | 99.9% | 62/100 | 99/100 |
-| mixed | 81% | 97.5% | 42/100 | 88/100 |
-| heavy repeats + human edits | 84% | 96% | 40/100 | 88/100 |
-| events out of order | 92% | 99% | 48/100 | 94/100 |
-| 15% of events lost | 73% | 96% | 26/100 | 81/100 |
+| category | v1 | v2 |
+|---|---|---|
+| unique edits | 100% | 100% |
+| repeated identical lines | 88% | 100% |
+| heredoc writes and appends | 58% | 100% |
+| invisible changes (sed, formatter, human) | 94% | 99.9% |
+| mixed | 84% | 98% |
+| heavy repeats + human edits | 84% | 96% |
+| events out of order | 92% | 99% |
+| 15% of events lost | 73% | 96% |
 
-**How far to trust this:** it is a simulation I wrote, and v2 replays the same kind of representation the simulator uses, so near-perfect scores in friendly categories are partly by construction. The informative rows are the adversarial ones (lost / reordered events, human edits next to repeated lines). Known remaining failures: an invisible edit that inserts a line identical to its neighbour (alignment cannot tell which copy is new), and events lost entirely (those lines cannot be attributed). Real-world accuracy on actual agent sessions is **not measured**: on 2 real captured sessions (11 lines) v2 attributed all 11 correctly, which only shows the plumbing works.
+Caveat: the simulator and v2 were written by the same person, so friendly categories score well partly by construction; the adversarial rows are the informative ones. Session-level numbers, Wilson CIs and known failure modes are in `docs/EVIDENCE.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
 
-**Real payload facts** (Claude Code 2.1.332, `docs/RAW_PAYLOADS.md`): agents sometimes write files with Bash heredocs instead of Edit/Write; Edit/Write responses carry `structuredPatch`; hooks fire in `claude -p` mode.
+Real captures found two things the simulator had missed (agents write files with Bash heredocs, including appends, sometimes inside a command that "fails"); both are handled now. More real sessions will likely find more.
 
 ## Privacy
-Best-effort secret redaction runs before storage (API keys, tokens, private keys, `*_KEY=` assignments). It is a regex filter, **not a guarantee**. The collector never touches the network and always exits 0 so it cannot break your agent.
+Regex redaction runs before anything is stored (API keys, tokens, private keys, `*_KEY=` assignments, JSON secret fields). It is best-effort, **not a guarantee**. The collector prints nothing (on some hook events stdout would be added to the model's context) and always exits 0.
 
 ## Prior art
-See `docs/PRIOR_ART.md`. This is not a new category; the angle is local-first, line-level provenance plus intent audit, with measured honesty about attribution rate.
+Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, agent-strace and more; see `docs/PRIOR_ART.md`). AgentBox's angle is narrower: line-level provenance measured against known answers, plus requirement-level intent verdicts. The capture itself is not novel.
 
-## Not built yet
-Experiment mode (which prompt/model change caused a regression; needs repeated runs and statistics), replay, multi-agent/subagent views, a real evaluation of attribution accuracy on planted edits.
+## Layout
+`src/agentbox/` collector, store, redaction, git helpers, provenance v1/v2, audit adapter, report, CLI · `bench/` planted-edit benchmark and results · `tools/` hook shim, Day-1 payload capture, replay of captures · `docs/` evidence, raw payload notes, prior art · `DECISIONS.md` how the plan changed and why.
+
+## Not built
+Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), subagent views, a labelled corpus of real sessions for a real-world accuracy number.

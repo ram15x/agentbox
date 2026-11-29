@@ -302,3 +302,13 @@ def test_adapter_runner_loads_dotenv_and_reports_errors(tmp_path, monkeypatch, r
     (tmp_path / "pra" / ".env").write_text("GROQ_API_KEY=k\n")
     out = audit.run(str(repo), "do the thing", "HEAD")
     assert out["pr_verdict"] == "done" and out["reqs"][0]["text"] == "do the thing"
+
+
+def test_hook_shim_records_silently(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    home = tmp_path / "h"
+    r = subprocess.run([sys.executable, str(root / "tools" / "hook.py")],
+                       input='{"session_id":"shim","hook_event_name":"UserPromptSubmit","cwd":"/nonexistent","prompt":"hi"}',
+                       text=True, capture_output=True, env={"AGENTBOX_HOME": str(home), "PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
+    assert connect(home).execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
