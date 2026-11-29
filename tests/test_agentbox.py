@@ -515,3 +515,20 @@ def test_describe_one_git_call(repo, tmp_path):
     r2, h2, _ = gitmeta.describe(empty)          # no commits yet
     assert r2 and h2 is None
     assert gitmeta.describe(tmp_path / "not-a-repo-dir-that-does-not-exist") == (None, None, None)
+
+
+def test_realbench_harness_scores_known_outcomes(tmp_path):
+    """The real-session benchmark, driven by a stand-in for `claude -p`: its own ground truth must
+    score Edit lines correct, outside edits as not the agent's, and sed edits as missed."""
+    root = Path(__file__).resolve().parents[1]
+    out = tmp_path / "rb"
+    r = subprocess.run([sys.executable, str(root / "bench" / "realbench" / "run.py"), "--out", str(out),
+                        "--claude", str(root / "bench" / "realbench" / "fake_claude.py"),
+                        "--only", "add_method", "sed_edit", "human_between"],
+                       capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "AGENTBOX_HOME"})
+    assert r.returncode == 0, r.stderr[-800:]
+    res = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    bt = res["by_tool"]
+    assert bt["Edit"].get("correct", 0) > 0 and not bt["Edit"].get("wrong_call") and not bt["Edit"].get("missed")
+    assert bt["Bash"].get("missed", 0) == 2            # sed: AgentBox cannot see inside, and must not pretend to
+    assert bt["outside agent"].get("correct", 0) >= 2  # the person's edits between prompts
