@@ -22,7 +22,15 @@ def fire(ev, **kw):
     p = {"session_id": sid, "hook_event_name": ev, "cwd": str(cwd), **kw}
     for g in hooks.get(ev, []):
         for h in g["hooks"]:
-            subprocess.run(h["command"], shell=True, input=json.dumps(p), text=True, capture_output=True)
+            if h.get("type") == "http":   # like Claude Code's HTTP hooks: POST the payload, ignore failures
+                import urllib.request
+                try:
+                    urllib.request.urlopen(urllib.request.Request(h["url"], data=json.dumps(p).encode(), method="POST",
+                                           headers={"Content-Type": "application/json", **h.get("headers", {})}), timeout=10).read()
+                except OSError:
+                    pass
+            else:
+                subprocess.run(h["command"], shell=True, input=json.dumps(p), text=True, capture_output=True)
 
 def patch(old, new):
     out, cur = [], None
