@@ -166,6 +166,19 @@ body.focus .ln.add:not(.hl){opacity:.35}
 .tip dd{margin:0;font-family:var(--mono);font-size:12px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tip pre{margin:8px 0 0;font:11.5px/1.5 var(--mono);color:var(--ink2);white-space:pre-wrap;max-height:150px;overflow:hidden;border-top:1px solid var(--line);padding-top:7px}
 .hint{color:var(--mute);font-size:12.5px;margin-top:10px}
+.scrub{display:flex;align-items:center;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.scrub button{background:var(--raise);border:1px solid var(--line2);border-radius:7px;padding:4px 12px;cursor:pointer;font-size:13px;min-width:74px}
+.scrub button:hover{border-color:var(--ink2)}
+.scrub input[type=range]{flex:1;accent-color:#8FC3FF;min-width:120px}
+.scrub .lbl{font-size:13px;color:var(--ink2);min-width:0;flex:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scrub .lbl b{color:var(--ink);font-weight:600}
+.ln.future{opacity:.12}
+.tr .tick.future{opacity:.16}
+.tr .tick.now{stroke:#fff;stroke-width:1.5}
+.why{margin-top:8px;border-top:1px solid var(--line);padding-top:7px;color:var(--ink);font-size:12.5px;line-height:1.5;white-space:pre-wrap;max-height:140px;overflow:hidden}
+.why small{display:block;color:var(--mute);font-size:11.5px;margin-bottom:3px}
+.whyline{display:none;font-size:12.5px;color:var(--mute);padding:0 8px 6px 61px;line-height:1.45}
+.turn.open .whyline{display:block}
 kbd{font:11.5px var(--mono);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--ink2)}
 footer{margin-top:40px;color:var(--mute);font-size:12.5px;display:flex;gap:18px;flex-wrap:wrap}
 @media (max-width:980px){.cols{grid-template-columns:1fr}.side.stick{position:static}.wrap{padding:20px 16px 48px}}
@@ -256,6 +269,10 @@ function sv(tag, attrs){ var e=document.createElementNS(NS,tag); for (var k in a
 var svg = sv("svg",{"class":"tr","role":"img","aria-label":"Timeline of "+calls.length+" tool calls"});
 trace.appendChild(svg);
 trace.appendChild(el("div","hint","Hover a bar to see the call, click to pin it. Press Esc to clear."));
+var scrub = el("div","scrub"); var playB = el("button",null,"Play"); playB.type="button"; playB.setAttribute("aria-label","Play the session call by call");
+var range = el("input"); range.type="range"; range.min="0"; range.max=String(calls.length); range.value=String(calls.length); range.setAttribute("aria-label","Step through the session");
+var stepL = el("span","lbl");
+scrub.appendChild(playB); scrub.appendChild(range); scrub.appendChild(stepL); if (calls.length) trace.appendChild(scrub);
 app.appendChild(trace);
 
 function drawTrace(){
@@ -347,6 +364,7 @@ turns.forEach(function(t){
     var li = el("li","call"+(c.ok?"":" fail")); li.tabIndex=0;
     li.appendChild(el("span","tool",c.tool)); li.appendChild(el("span","lb",c.label||"")); if (c.agent) li.appendChild(el("span","agent",c.agent));
     li.appendChild(el("span","w","")); bindCall(li, c.id); callRowEls[c.id]=li; ul.appendChild(li);
+    if (c.why){ var wl = el("li","whyline", c.why.length > 180 ? c.why.slice(0,180).replace(/\s+\S*$/,"")+" ..." : c.why); ul.appendChild(wl); }
   });
   box.appendChild(ul); ts.appendChild(box);
 });
@@ -434,6 +452,7 @@ function showTip(target, c, ev){
     tip.appendChild(dl);
     var extra = !c.ok && c.error ? c.error : (c.kind==="shell" ? c.detail : "");
     if (extra) tip.appendChild(el("pre",null,extra.slice(0,600)));
+    if (c.why){ var w = el("div","why"); w.appendChild(el("small",null,"What the agent said before this call")); w.appendChild(document.createTextNode(c.why)); tip.appendChild(w); }
   } else {
     tt.appendChild(document.createTextNode("Not explained by any recorded call")); tip.appendChild(tt);
     tip.appendChild(el("div",null,"Changed outside the agent's file tools: a shell command such as sed, a formatter, a person, or an event that was not recorded."));
@@ -472,6 +491,31 @@ foot.appendChild(el("span",null,"Nothing in this file was sent anywhere: it was 
 app.appendChild(foot);
 
 lastW = Math.round(svg.getBoundingClientRect().width); drawTrace();
+/* time slider: how the final diff was built up, call by call */
+var step = calls.length, timer = null;
+function applyStep(k){
+  step = k; range.value = String(k);
+  calls.forEach(function(c, i){
+    var fut = i >= k;
+    (lineEls[c.id]||[]).forEach(function(e){ e.classList.toggle("future", fut); });
+    if (tickEls[c.id]){ tickEls[c.id].classList.toggle("future", fut); tickEls[c.id].classList.toggle("now", i === k-1 && k < calls.length); }
+  });
+  while (stepL.firstChild) stepL.removeChild(stepL.firstChild);
+  if (k === calls.length){ stepL.appendChild(document.createTextNode("Whole session. Drag or press Play to watch the change being built call by call.")); }
+  else if (k === 0){ stepL.appendChild(document.createTextNode("Before the first tool call")); }
+  else { var c = calls[k-1]; stepL.appendChild(el("b",null,"Call "+k+" of "+calls.length+": ")); stepL.appendChild(document.createTextNode("prompt "+c.turn+", "+c.tool+(c.label?" "+c.label:"")+((lineEls[c.id]||[]).length?", wrote "+plural((lineEls[c.id]||[]).length,"line"):""))); }
+}
+function stopPlay(){ if (timer){ clearInterval(timer); timer = null; } playB.textContent = "Play"; }
+playB.addEventListener("click", function(){
+  if (timer){ stopPlay(); return; }
+  if (step >= calls.length) applyStep(0);
+  playB.textContent = "Pause";
+  timer = setInterval(function(){ if (step >= calls.length){ stopPlay(); return; } applyStep(step+1);
+    var first = calls[step-1] && (lineEls[calls[step-1].id]||[])[0]; if (first && !matchMedia("(prefers-reduced-motion: reduce)").matches){ var r = first.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) first.scrollIntoView({block:"center", behavior:"smooth"}); } }, 750);
+});
+range.addEventListener("input", function(){ stopPlay(); applyStep(+range.value); });
+applyStep(calls.length);
+var _draw = drawTrace; drawTrace = function(){ _draw(); applyStep(step); };
 if (D.links && D.links.stamp){
   try{ var sy = sessionStorage.getItem("abScroll:"+location.pathname); if (sy){ sessionStorage.removeItem("abScroll:"+location.pathname); scrollTo(0, +sy); } }catch(e){}
   var stamp = null;

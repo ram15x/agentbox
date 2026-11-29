@@ -75,7 +75,32 @@ def load_session(con, sid: str, base: str | None = None, live: bool = False) -> 
                 states[r["event_id"]] = load_snapshot(r["data"])
     prov = replay.attribute_replay(repo, b, events, diff, repo, finals, states) if (repo and b) else provenance.Provenance()
     return {"session": s, "events": events, "turns": turns, "diff": diff, "prov": prov, "base": b,
-            "source": source, "last_event": last_event}
+            "source": source, "last_event": last_event, "why": why_notes(con, sid, events)}
+
+
+def why_notes(con, sid: str, events) -> dict:
+    """tool_use_id -> the assistant's text before that call. Read from the transcript when it still
+    exists (and cached, redacted, because agents delete old transcripts), else from the cache."""
+    from .redact import redact_text
+    from .transcript import extract
+    paths = []
+    for e in events:
+        tp = e["p"].get("transcript_path")
+        if tp and tp not in paths:
+            paths.append(tp)
+    fresh = {}
+    for tp in paths:
+        fresh.update(extract(tp))
+    wanted = {e["tool_use_id"] for e in events if e["tool_use_id"]}
+    fresh = {k: redact_text(v) for k, v in fresh.items() if k in wanted}
+    if fresh:
+        try:
+            con.executemany("INSERT OR REPLACE INTO notes(session_id, tool_use_id, why) VALUES(?,?,?)",
+                            [(sid, k, v) for k, v in fresh.items()])
+        except Exception:
+            pass
+    cached = {r["tool_use_id"]: r["why"] for r in con.execute("SELECT tool_use_id, why FROM notes WHERE session_id=?", (sid,))}
+    return {**cached, **fresh}
 
 
 def latest_audit(con, sid: str):

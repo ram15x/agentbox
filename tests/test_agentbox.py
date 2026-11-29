@@ -687,3 +687,37 @@ def test_http_hooks_record_and_are_guarded(repo, tmp_path, monkeypatch, capsys):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_transcript_why_extracted_cached_and_redacted(repo, tmp_path):
+    from agentbox import views
+    from agentbox.transcript import extract
+    tr = tmp_path / "t.jsonl"
+    lines = [
+        {"type": "user", "message": {"role": "user", "content": "please fix"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "private"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading the file first."}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {}}]}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "Adding g; key sk-abcdefghijklmnopqrstuvwxyz123456 is not needed."},
+            {"type": "tool_use", "id": "t2", "name": "Edit", "input": {}}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t3", "name": "Bash", "input": {}}]}},
+        "not json",
+    ]
+    tr.write_text("\n".join(json.dumps(x) if isinstance(x, dict) else x for x in lines))
+    w = extract(tr)
+    assert w["t1"] == "Reading the file first." and "Adding g" in w["t2"] and "t3" not in w
+    assert all("private" not in v for v in w.values())
+    home = tmp_path / "h"
+    for p in ({"hook_event_name": "SessionStart"}, {"hook_event_name": "UserPromptSubmit", "prompt": "fix"},
+              {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_use_id": "t2", "tool_input": {}}):
+        collector.record({"session_id": "w", "cwd": str(repo), "transcript_path": str(tr), **p}, home=home)
+    con = connect(home)
+    v = views.load_session(con, "w")
+    assert "Adding g" in v["why"]["t2"] and "sk-abcdefghijkl" not in v["why"]["t2"]     # redacted
+    assert "t1" not in v["why"]                                                         # only this session's calls
+    tr.unlink()                                                                         # agent deleted the transcript
+    assert "Adding g" in views.load_session(con, "w")["why"]["t2"]                      # still there from the cache
+    data = report.build_data(v["session"], v["events"], v["turns"], v["prov"], v["diff"], None, None, why=v["why"])
+    assert "Adding g" in next(c["why"] for c in data["calls"] if c["tool"] == "Edit")

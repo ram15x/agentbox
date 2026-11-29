@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS snapshots(
   digest TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_snap_session ON snapshots(session_id, id);
+CREATE TABLE IF NOT EXISTS notes(
+  session_id TEXT NOT NULL,
+  tool_use_id TEXT NOT NULL,
+  why TEXT NOT NULL,
+  PRIMARY KEY(session_id, tool_use_id)
+);
 CREATE TABLE IF NOT EXISTS audits(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
@@ -63,7 +69,7 @@ def db_path(home: Path | None = None) -> Path:
     return (home or home_dir()) / "agentbox.db"
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection:

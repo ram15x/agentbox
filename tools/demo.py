@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agentbox import collector, gitmeta, provenance, replay, report  # noqa: E402
+from agentbox import collector, gitmeta, provenance, replay, report, views  # noqa: E402
 from agentbox.store import connect  # noqa: E402
 
 BASE_PY = '''import re
@@ -66,17 +66,32 @@ def main(out="agentbox-demo.html", home=None, sid=None, start=None, repo_name="s
     sid = sid or "7f3c2a91-demo-4e1b-9a55-0c1d2e3f4a5b"
     t = [start if start is not None else time.time() - 140]
 
+    transcript = tmp / f"{sid}.jsonl"      # a transcript in Claude Code's JSONL shape, for the "why" panel
+    tlines = []
+    why_next = [None]
+
     def ev(name, dt=1.0, **kw):
         t[0] += dt
         collector.record({"session_id": sid, "hook_event_name": name, "cwd": str(repo),
-                          "transcript_path": "~/.claude/projects/demo.jsonl", **kw}, home=home, now=t[0])
+                          "transcript_path": str(transcript), **kw}, home=home, now=t[0])
+
+    def say(text):
+        why_next[0] = text
 
     def tool(name, ti, dt, dur_ms, resp=None, fail=None):
-        ev("PreToolUse", 0.1, tool_name=name, tool_input=ti, tool_use_id=f"toolu_{int(t[0]*1000)}")
+        tid = f"toolu_demo_{len(tlines)}_{int(t[0] * 1000)}"
+        content = ([{"type": "text", "text": why_next[0]}] if why_next[0] else []) + \
+            [{"type": "tool_use", "id": tid, "name": name, "input": ti}]
+        tlines.append(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": content}}))
+        tlines.append(json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}))
+        transcript.write_text("\n".join(tlines) + "\n", encoding="utf-8")
+        why_next[0] = None
+        ev("PreToolUse", 0.1, tool_name=name, tool_input=ti, tool_use_id=tid)
         if fail:
-            ev("PostToolUseFailure", dt, tool_name=name, tool_input=ti, error=fail, duration_ms=dur_ms)
+            ev("PostToolUseFailure", dt, tool_name=name, tool_input=ti, tool_use_id=tid, error=fail, duration_ms=dur_ms)
         else:
-            ev("PostToolUse", dt, tool_name=name, tool_input=ti, tool_response=resp or {}, duration_ms=dur_ms)
+            ev("PostToolUse", dt, tool_name=name, tool_input=ti, tool_use_id=tid, tool_response=resp or {}, duration_ms=dur_ms)
 
     def edit(path, new_text, dt=2.0):
         f = repo / path
@@ -88,12 +103,16 @@ def main(out="agentbox-demo.html", home=None, sid=None, start=None, repo_name="s
     ev("SessionStart", 0, source="startup")
     ev("UserPromptSubmit", 1, prompt=first_prompt or ("Fix slugify so it trims spaces and never leaves a hyphen at either end, "
        "add a truncate_words(text, n) helper with tests, and make the tests pass."))
+    say("I'll start by reading the module and its tests to see how slugify behaves today.")
     tool("Read", {"file_path": str(repo / "slug.py")}, 0.4, 60, {"type": "text"})
     tool("Read", {"file_path": str(repo / "test_slug.py")}, 0.3, 55, {"type": "text"})
     tool("Bash", {"command": "python -m pytest -q", "description": "Run the test suite"}, 3.5, 2900, {"stdout": "1 passed"})
     py = BASE_PY.replace('    text = text.lower()\n    return re.sub(r"[^a-z0-9]+", "-", text)\n',
                          '    text = text.strip().lower()\n    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")\n')
+    say("The trailing hyphen comes from re.sub turning surrounding spaces and punctuation into '-'. "
+        "Stripping the input first and stripping '-' from the result fixes both ends.")
     edit("slug.py", py)
+    say("Now I'll add edge-case tests for leading/trailing punctuation and run the suite.")
     cmd = ("cat >> test_slug.py <<'EOF'\n\n\ndef test_edges():\n    assert slugify(\"  Hello, World!  \") == \"hello-world\"\n"
            "    assert slugify(\"--a--\") == \"a\"\nEOF\npython -m pytest -q; ls build")
     (repo / "test_slug.py").write_text(BASE_TEST + "\n\ndef test_edges():\n    assert slugify(\"  Hello, World!  \") == \"hello-world\"\n    assert slugify(\"--a--\") == \"a\"\n")
@@ -102,6 +121,7 @@ def main(out="agentbox-demo.html", home=None, sid=None, start=None, repo_name="s
     else:
         tool("Bash", {"command": cmd}, 4.2, 3400, fail="Exit code 2\nls: cannot access 'build': No such file or directory")
     py2 = py + '\n\ndef truncate_words(text, n):\n    """Return the first n words of text."""\n    return " ".join(text.split()[:max(n, 0)])\n'
+    say("Adding truncate_words: split on whitespace, take the first n words, and treat negative n as 0.")
     edit("slug.py", py2, 3.0)
     if live:   # stop mid-session: the dashboard shows it as running
         return None
@@ -111,9 +131,11 @@ def main(out="agentbox-demo.html", home=None, sid=None, start=None, repo_name="s
     tool("Grep", {"pattern": "def slugify"}, 0.5, 40, {})
     py3 = py2 + ('\n\ndef slug_unique(text, existing):\n    """slugify(text), suffixed -2, -3, ... until unused."""\n'
                  '    base = slug = slugify(text)\n    i = 2\n    while slug in existing:\n        slug = f"{base}-{i}"\n        i += 1\n    return slug\n')
+    say("slug_unique keeps the base slug and appends -2, -3, ... until the candidate is not in `existing`.")
     edit("slug.py", py3, 4.0)
     tt = (repo / "test_slug.py").read_text() + ('\n\ndef test_unique():\n    from slug import slug_unique\n'
                                                 '    assert slug_unique("A b", ["a-b"]) == "a-b-2"\n')
+    say("A test for the collision case.")
     edit("test_slug.py", tt, 2.5)
     tool("Bash", {"command": "python -m pytest -q", "description": "Run the test suite"}, 3.1, 2700, {"stdout": "3 passed"})
     ev("Stop", 1)
@@ -157,7 +179,7 @@ def main(out="agentbox-demo.html", home=None, sid=None, start=None, repo_name="s
                 (sid, t[0], "example", s["head_start"], "", 1, json.dumps(audit)))
     if not write:
         return None
-    data = report.build_data(s, events, turns, prov, diff, audit, None)
+    data = report.build_data(s, events, turns, prov, diff, audit, None, why=views.why_notes(con, sid, events))
     Path(out).write_text(report.render_data(data), encoding="utf-8")
     print(f"wrote {out}  ({prov.total} added lines, {prov.unattributed} unexplained)")
     return out

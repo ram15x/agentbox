@@ -32,7 +32,8 @@ def _label(tool: str, ti: dict, repo_root: str | None) -> tuple[str, str]:
 
 
 def build_data(session: dict, events: list, turns, prov, diff_text: str, audit: dict | None,
-               audit_error: str | None, source: dict | None = None, links: dict | None = None) -> dict:
+               audit_error: str | None, source: dict | None = None, links: dict | None = None,
+               why: dict | None = None) -> dict:
     root = session.get("repo_root")
     owner = {(x.path, x.line): x.event_id for x in prov.lines}
     calls, turn_of_prompt, t_index = [], {}, 0
@@ -47,7 +48,8 @@ def build_data(session: dict, events: list, turns, prov, diff_text: str, audit: 
                           "ok": e["event"] == "PostToolUse", "ts": e["ts"],
                           "dur": p.get("duration_ms"), "label": label, "detail": detail,
                           "error": str(p.get("error") or "")[:300],
-                          "agent": p.get("agent_type") or (p.get("agent_id") and "subagent") or None})
+                          "agent": p.get("agent_type") or (p.get("agent_id") and "subagent") or None,
+                          "why": (why or {}).get(e["tool_use_id"] or "", "")})
     tts = {}
     for e in events:
         if e["event"] == "UserPromptSubmit":

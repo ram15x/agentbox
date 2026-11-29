@@ -9,7 +9,7 @@ Everything stays on your machine: SQLite in `~/.agentbox`, no network, standard 
 
 ![AgentBox session report: requirements linked to the prompt and tool call that wrote each line](docs/report.png)
 
-**The session report** is one offline HTML file. The flight trace shows every tool call over time, coloured by prompt and sized by duration, with failed calls in orange. The diff tags every added line with the call that wrote it; lines no recorded call explains are hatched. Each requirement links to the calls and lines that delivered it. Hover anything to highlight what it connects to, click to pin, Esc to clear.
+**The session report** is one offline HTML file. The flight trace shows every tool call over time, coloured by prompt and sized by duration, with failed calls in orange. The diff tags every added line with the call that wrote it; lines no recorded call explains are hatched. Each requirement links to the calls and lines that delivered it. Hovering a call shows **what the agent said right before it** (from the agent's transcript, redacted and cached). A **time slider** replays how the final change was built, call by call. Hover anything to highlight what it connects to, click to pin, Esc to clear.
 
 ![AgentBox dashboard: every recorded session on an activity strip, with a running session highlighted](docs/dashboard.png)
 

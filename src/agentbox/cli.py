@@ -252,7 +252,7 @@ def session_html(con, sid, base=None, live=False, audit_now=False, retrieval="au
             err = f"Intent audit could not run: {e}"
     res = res or views.latest_audit(con, sid)
     data = report.build_data(v["session"], v["events"], v["turns"], v["prov"], v["diff"], res, err,
-                             source=v["source"], links=links)
+                             source=v["source"], links=links, why=v.get("why"))
     return report.render_data(data)
 
 
