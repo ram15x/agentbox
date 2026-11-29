@@ -1,97 +1,182 @@
 from __future__ import annotations
 import argparse
 import json
+import os
+import sqlite3
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
+from . import __version__, hooks, report, views
 from . import audit as audit_mod
-from . import gitmeta, provenance, replay, report
-from .store import connect, resolve_session
-
-HOOK_EVENTS = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop"]
+from .store import connect, db_path, home_dir, resolve_session
 
 
-def hooks_config(python: str = "python") -> dict:
-    cmd = f'"{python}" -m agentbox hook'
-    return {"hooks": {e: [{"hooks": [{"type": "command", "command": cmd}]}] if e in ("SessionStart", "SessionEnd", "UserPromptSubmit", "Stop")
-                      else [{"matcher": "*", "hooks": [{"type": "command", "command": cmd}]}] for e in HOOK_EVENTS}}
+def _fmt(ts):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "-"
 
 
+# ---------- setup ----------
 def cmd_install(a):
-    cfg = hooks_config(a.python)
-    if not a.project:
-        print(json.dumps(cfg, indent=2))
-        print("\n# Merge the \"hooks\" object into <repo>/.claude/settings.json (or use --project <repo>).", file=sys.stderr)
+    cmd = a.command or hooks.default_command(a.python)
+    path = hooks.settings_path(a.project, a.user)
+    cur = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    new = hooks.merged(cur, cmd)
+    if a.dry_run:
+        print(json.dumps(new, indent=2))
         return 0
-    target = Path(a.project) / ".claude" / "settings.json"
-    cur = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
-    if cur.get("hooks"):
-        print(f"{target} already has hooks; not touching it. Merge this by hand:\n{json.dumps(cfg, indent=2)}")
-        return 1
-    cur["hooks"] = cfg["hooks"]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(cur, indent=2), encoding="utf-8")
-    print(f"wrote hooks to {target}")
+    if new == cur:
+        print(f"AgentBox hooks are already installed in {path}")
+        return 0
+    backup = hooks.write_with_backup(path, new)
+    print(f"Installed AgentBox hooks in {path} for {len(hooks.EVENTS)} events.")
+    print(f"Hook command: {cmd}")
+    if backup:
+        print(f"Your previous settings are saved at {backup}")
+    print("Other hooks in that file were left as they were. Remove ours with: agentbox uninstall-hooks"
+          + (" --user" if a.user else f" --project {a.project}" if a.project else ""))
     return 0
 
 
+def cmd_uninstall(a):
+    path = hooks.settings_path(a.project, a.user)
+    if not path.exists():
+        print(f"No settings file at {path}; nothing to remove.")
+        return 0
+    cur = json.loads(path.read_text(encoding="utf-8"))
+    new, n = hooks.removed(cur)
+    if not n:
+        print(f"No AgentBox hooks in {path}.")
+        return 0
+    backup = hooks.write_with_backup(path, new)
+    print(f"Removed {n} AgentBox hook entries from {path}. Backup: {backup}")
+    return 0
+
+
+def cmd_doctor(a):
+    ok = True
+
+    def line(good, title, detail=""):
+        nonlocal ok
+        ok &= good is not False
+        mark = "ok  " if good else ("warn" if good is None else "FAIL")
+        print(f"[{mark}] {title}" + (f"\n       {detail}" if detail else ""))
+
+    line(sys.version_info >= (3, 10), f"Python {sys.version.split()[0]}", "" if sys.version_info >= (3, 10) else "AgentBox needs 3.10+")
+    try:
+        g = subprocess.run(["git", "--version"], capture_output=True, text=True, timeout=5)
+        line(g.returncode == 0, g.stdout.strip() or "git")
+    except OSError:
+        line(False, "git not found on PATH", "AgentBox reads diffs with git")
+    h = home_dir()
+    try:
+        con = connect()
+        n = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        s = con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+        last = con.execute("SELECT MAX(ts) FROM events").fetchone()[0]
+        line(True, f"Store {db_path(h)}", f"{s} sessions, {n} events, last event {_fmt(last)}")
+    except (OSError, sqlite3.Error) as e:
+        line(False, f"Store {db_path(h)} is not usable", str(e))
+    path = hooks.settings_path(a.project, a.user)
+    try:
+        st = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        evs = hooks.installed_events(st)
+        missing = [e for e in hooks.EVENTS if e not in evs]
+        if not evs:
+            line(None, f"No AgentBox hooks in {path}", "Run: agentbox install-hooks" + (" --user" if a.user else f" --project {a.project or '.'}"))
+        else:
+            line(not missing or None, f"Hooks installed in {path} for {len(evs)} events",
+                 f"missing: {', '.join(missing)} (re-run install-hooks)" if missing else "")
+            cmd = next(hh["command"] for g in st["hooks"][evs[0]] for hh in g["hooks"] if hooks.is_ours(hh.get("command", "")))
+            with tempfile.TemporaryDirectory() as td:
+                t = time.perf_counter()
+                r = subprocess.run(cmd, shell=True, input='{"session_id":"doctor","hook_event_name":"Doctor","cwd":"."}',
+                                   text=True, capture_output=True, timeout=20, env={**os.environ, "AGENTBOX_HOME": td})
+                ms = (time.perf_counter() - t) * 1000
+                stored = (Path(td) / "agentbox.db").exists()
+            line(r.returncode == 0 and stored and not r.stdout,
+                 f"Hook command runs and records ({ms:.0f} ms)",
+                 "" if stored else f"the command did not write a record: {cmd}\n       {r.stderr.strip()[:200]}")
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        line(False, f"Could not read {path}", str(e))
+    root = os.environ.get("AGENTBOX_PR_AUDIT")
+    if not root:
+        line(None, "Intent audit not configured", "Optional: set AGENTBOX_PR_AUDIT to a pr-intent-audit checkout")
+    else:
+        good = (Path(root) / "src" / "pr_audit").is_dir()
+        py = os.environ.get("AGENTBOX_PR_AUDIT_PYTHON") or sys.executable
+        line(good and Path(py).exists(), f"Intent audit at {root}",
+             ("" if (Path(root) / ".env").exists() else "no .env found there: the LLM judge needs GROQ_API_KEY or GEMINI_API_KEY")
+             + ("" if Path(py).exists() else f"; interpreter not found: {py}"))
+    return 0 if ok else 1
+
+
+# ---------- browse ----------
 def cmd_sessions(a):
     con = connect()
-    for r in con.execute("SELECT s.*, (SELECT COUNT(*) FROM events e WHERE e.session_id=s.session_id) n FROM sessions s ORDER BY start_ts DESC LIMIT ?", (a.limit,)):
-        print(f"{r['session_id'][:8]}  {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['start_ts']))}  {r['n']:>4} events  {r['repo_root'] or r['cwd']}")
+    rows = views.session_rows(con)[: a.limit]
+    if not rows:
+        print("No sessions recorded yet. Install the hooks (agentbox install-hooks) and run Claude Code in that repo.")
+        return 0
+    for r in rows:
+        state = "live" if r["live"] else ""
+        req = f"{r['requirements'][0]}/{r['requirements'][1]} req" if r["requirements"] else ""
+        print(f"{r['id'][:8]}  {_fmt(r['start'])}  {r['prompts']:>2} prompts {r['calls']:>4} calls  {req:>8}  {state:4}  "
+              f"{(r['prompt'] or '')[:60]}")
     return 0
 
 
-def _load(con, prefix):
+def _session(con, prefix, base=None, live=False):
     sid = resolve_session(con, prefix)
-    s = dict(con.execute("SELECT * FROM sessions WHERE session_id=?", (sid,)).fetchone())
-    ev = provenance.load_events(con, sid)
-    turns, inserts = provenance.turns_and_inserts(ev, s.get("repo_root"))
-    return sid, s, ev, turns, inserts
-
-
-def _prov(s, ev, base=None):
-    repo = s.get("repo_root")
-    if not repo:
-        raise SystemExit("session was not inside a git repo; no diff to attribute")
-    b = base or s.get("head_start")
-    if not b:
-        raise SystemExit("no base commit recorded for this session; pass --base")
-    return replay.attribute_replay(repo, b, ev, gitmeta.net_diff(repo, b), repo), b
+    return sid, views.load_session(con, sid, base, live)
 
 
 def cmd_show(a):
     con = connect()
-    sid, s, ev, turns, inserts = _load(con, a.session)
-    print(f"session {sid}\nrepo {s.get('repo_root')}  base {s.get('head_start')}  events {len(ev)}")
-    for t in turns:
-        print(f"  turn {t.index}: {t.prompt[:100]!r}")
+    sid, v = _session(con, a.session)
+    s = v["session"]
+    print(f"session {sid}\nrepo {s.get('repo_root')}  base {s.get('head_start')}  events {len(v['events'])}")
+    for t in v["turns"]:
+        print(f"  prompt {t.index}: {t.prompt[:100]!r}")
     return 0
 
 
 def cmd_prov(a):
     con = connect()
-    sid, s, ev, turns, inserts = _load(con, a.session)
-    prov, b = _prov(s, ev, a.base)
-    sm = provenance.summarize(prov, turns)
-    print(json.dumps(sm, indent=2) if a.json else
-          f"{sm['added_lines']} added lines, {sm['attributed_rate']*100:.1f}% attributed, {sm['unattributed']} unattributed")
+    sid, v = _session(con, a.session, a.base, a.live)
+    if not v["session"].get("repo_root"):
+        raise SystemExit("this session did not run inside a git repo, so there is no diff to attribute")
+    prov = v["prov"]
+    from .provenance import summarize
+    sm = summarize(prov, v["turns"])
+    src = v["source"] or {}
+    if a.json:
+        print(json.dumps({**sm, "source": src}, indent=2))
+    else:
+        where = "snapshot at end of session" if src.get("kind") == "snapshot" else "current working tree"
+        print(f"{sm['added_lines']} added lines, {sm['attributed_rate']*100:.1f}% attributed, "
+              f"{sm['unattributed']} unattributed  (from {where})")
     return 0
+
+
+def _run_audit(con, sid, v, retrieval, ask=None):
+    ask = ask or "\n\n".join(t.prompt for t in v["turns"])
+    res = audit_mod.run(v["session"]["repo_root"], ask, v["base"], retrieval)
+    con.execute("INSERT INTO audits(session_id,ts,auditor,base,ask,ok,result) VALUES(?,?,?,?,?,?,?)",
+                (sid, time.time(), "pr-intent-audit", v["base"], ask, 1, json.dumps(res)))
+    return res
 
 
 def cmd_audit(a):
     con = connect()
-    sid, s, ev, turns, inserts = _load(con, a.session)
-    ask = Path(a.ask).read_text(encoding="utf-8") if a.ask else "\n\n".join(t.prompt for t in turns)
+    sid, v = _session(con, a.session, a.base)
     try:
-        res = audit_mod.run(s["repo_root"], ask, a.base or s["head_start"], a.retrieval)
+        res = _run_audit(con, sid, v, a.retrieval, Path(a.ask).read_text(encoding="utf-8") if a.ask else None)
     except audit_mod.AuditUnavailable as e:
         print(f"audit unavailable: {e}", file=sys.stderr)
         return 2
-    with con:
-        con.execute("INSERT INTO audits(session_id,ts,auditor,base,ask,ok,result) VALUES(?,?,?,?,?,?,?)",
-                    (sid, time.time(), "pr-intent-audit", a.base or s["head_start"], ask, 1, json.dumps(res)))
     print(json.dumps(res, indent=2))
     return 0
 
@@ -109,31 +194,40 @@ def cmd_check(a):
     return 0
 
 
-def cmd_report(a):
-    con = connect()
-    sid, s, ev, turns, inserts = _load(con, a.session)
-    base = a.base or s.get("head_start")
-    if not s.get("repo_root") or not base:
-        raise SystemExit("session has no git repo or base commit; pass --base")
-    diff = gitmeta.net_diff(s["repo_root"], base)
-    prov = replay.attribute_replay(s["repo_root"], base, ev, diff, s["repo_root"])
-    res, err = None, None
-    if a.audit:
-        ask = "\n\n".join(t.prompt for t in turns)
+def session_html(con, sid, base=None, live=False, audit_now=False, retrieval="auto", links=None):
+    v = views.load_session(con, sid, base, live)
+    err = None
+    res = None
+    if audit_now:
         try:
-            res = audit_mod.run(s["repo_root"], ask, base, a.retrieval)
-            with con:
-                con.execute("INSERT INTO audits(session_id,ts,auditor,base,ask,ok,result) VALUES(?,?,?,?,?,?,?)",
-                            (sid, time.time(), "pr-intent-audit", base, ask, 1, json.dumps(res)))
+            res = _run_audit(con, sid, v, retrieval)
         except audit_mod.AuditUnavailable as e:
             err = f"Intent audit could not run: {e}"
-    if res is None:
-        row = con.execute("SELECT result FROM audits WHERE session_id=? AND ok=1 ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
-        if row:
-            res = json.loads(row["result"])
-    data = report.build_data(s, ev, turns, prov, diff, res, err)
-    Path(a.out).write_text(report.render_data(data), encoding="utf-8")
+    res = res or views.latest_audit(con, sid)
+    data = report.build_data(v["session"], v["events"], v["turns"], v["prov"], v["diff"], res, err,
+                             source=v["source"], links=links)
+    return report.render_data(data)
+
+
+def cmd_report(a):
+    con = connect()
+    sid = resolve_session(con, a.session)
+    if not con.execute("SELECT repo_root FROM sessions WHERE session_id=?", (sid,)).fetchone()["repo_root"] and not a.base:
+        raise SystemExit("this session did not run inside a git repo; pass --base to compare against a commit")
+    Path(a.out).write_text(session_html(con, sid, a.base, a.live, a.audit, a.retrieval), encoding="utf-8")
     print(f"wrote {a.out}")
+    return 0
+
+
+def cmd_serve(a):
+    from .server import serve
+    return serve(a.host, a.port, open_browser=not a.no_open)
+
+
+def cmd_export(a):
+    from .server import export
+    n = export(Path(a.out))
+    print(f"wrote {n} session pages and index.html to {a.out}")
     return 0
 
 
@@ -145,17 +239,77 @@ def cmd_payloads(a):
     return 0
 
 
+def cmd_purge(a):
+    con = connect()
+    if a.session:
+        ids = [resolve_session(con, a.session)]
+    elif a.older_than is not None:
+        cut = time.time() - a.older_than * 86400
+        ids = [r[0] for r in con.execute("SELECT session_id FROM sessions WHERE COALESCE(end_ts,start_ts) < ?", (cut,))]
+    elif a.all:
+        ids = [r[0] for r in con.execute("SELECT session_id FROM sessions")]
+    else:
+        raise SystemExit("say what to delete: a session id, --older-than DAYS, or --all")
+    if not ids:
+        print("Nothing to delete.")
+        return 0
+    if not a.yes:
+        print(f"This permanently deletes {len(ids)} session(s) and everything recorded for them. Re-run with --yes to confirm.")
+        return 1
+    con.execute("BEGIN IMMEDIATE")
+    for t in ("events", "snapshots", "audits", "sessions"):
+        con.executemany(f"DELETE FROM {t} WHERE session_id=?", [(i,) for i in ids])
+    con.execute("COMMIT")
+    con.execute("VACUUM")
+    print(f"Deleted {len(ids)} session(s).")
+    return 0
+
+
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="agentbox")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("install-hooks"); p.add_argument("--project"); p.add_argument("--python", default="python"); p.set_defaults(f=cmd_install)
-    p = sub.add_parser("sessions"); p.add_argument("--limit", type=int, default=20); p.set_defaults(f=cmd_sessions)
-    p = sub.add_parser("show"); p.add_argument("session"); p.set_defaults(f=cmd_show)
-    p = sub.add_parser("provenance"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_prov)
-    p = sub.add_parser("audit"); p.add_argument("session"); p.add_argument("--ask"); p.add_argument("--base"); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_audit)
-    p = sub.add_parser("check"); p.add_argument("--repo", default="."); p.add_argument("--base", default="HEAD"); p.add_argument("--ask", required=True); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_check)
-    p = sub.add_parser("report"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--out", default="agentbox-report.html"); p.add_argument("--audit", action="store_true", help="run the intent audit first"); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_report)
-    p = sub.add_parser("payloads"); p.add_argument("--session"); p.add_argument("--limit", type=int, default=20); p.add_argument("--width", type=int, default=400); p.set_defaults(f=cmd_payloads)
+    ap = argparse.ArgumentParser(prog="agentbox", description="Local flight recorder for Claude Code sessions.")
+    ap.add_argument("--version", action="version", version=f"agentbox {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
+
+    def add(name, f, help_):
+        p = sub.add_parser(name, help=help_, description=help_)
+        p.set_defaults(f=f)
+        return p
+
+    for name, f, h in (("install-hooks", cmd_install, "Add AgentBox's hooks to a Claude Code settings file (keeps other hooks, backs the file up)"),
+                       ("uninstall-hooks", cmd_uninstall, "Remove only AgentBox's hooks from a settings file")):
+        p = add(name, f, h)
+        p.add_argument("--project", help="repo whose .claude/settings.json to change (default: current folder)")
+        p.add_argument("--user", action="store_true", help="change ~/.claude/settings.json instead (every repo)")
+        if name == "install-hooks":
+            p.add_argument("--python", help="interpreter the hook should use (default: this one)")
+            p.add_argument("--command", help="exact hook command to install")
+            p.add_argument("--dry-run", action="store_true", help="print the resulting settings instead of writing them")
+    p = add("doctor", cmd_doctor, "Check that recording works end to end")
+    p.add_argument("--project"); p.add_argument("--user", action="store_true")
+    p = add("sessions", cmd_sessions, "List recorded sessions"); p.add_argument("--limit", type=int, default=20)
+    p = add("show", cmd_show, "Show a session's prompts"); p.add_argument("session")
+    p = add("provenance", cmd_prov, "Which recorded call wrote each added line")
+    p.add_argument("session"); p.add_argument("--base"); p.add_argument("--json", action="store_true")
+    p.add_argument("--live", action="store_true", help="use the working tree now instead of the end-of-session snapshot")
+    p = add("audit", cmd_audit, "Check a session against its prompts with PR Intent Audit")
+    p.add_argument("session"); p.add_argument("--ask"); p.add_argument("--base"); p.add_argument("--retrieval", default="auto")
+    p = add("check", cmd_check, "Check any repo state against a list of requirements")
+    p.add_argument("--repo", default="."); p.add_argument("--base", default="HEAD"); p.add_argument("--ask", required=True)
+    p.add_argument("--retrieval", default="auto")
+    p = add("report", cmd_report, "Write one session's interactive HTML report")
+    p.add_argument("session", help="id prefix, or 'last'"); p.add_argument("--base")
+    p.add_argument("--out", default="agentbox-report.html"); p.add_argument("--live", action="store_true")
+    p.add_argument("--audit", action="store_true", help="run the intent audit first"); p.add_argument("--retrieval", default="auto")
+    p = add("serve", cmd_serve, "Open the local dashboard of all sessions (live while a session runs)")
+    p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-open", action="store_true", help="do not open a browser")
+    p = add("export", cmd_export, "Write the dashboard and every session report as static HTML")
+    p.add_argument("--out", default="agentbox-site")
+    p = add("payloads", cmd_payloads, "Print raw (redacted) hook events")
+    p.add_argument("--session"); p.add_argument("--limit", type=int, default=20); p.add_argument("--width", type=int, default=400)
+    p = add("purge", cmd_purge, "Delete recorded sessions")
+    p.add_argument("session", nargs="?"); p.add_argument("--older-than", type=float, metavar="DAYS")
+    p.add_argument("--all", action="store_true"); p.add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
     try:
         return a.f(a)

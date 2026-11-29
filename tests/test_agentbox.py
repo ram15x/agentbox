@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from agentbox import collector, diffparse, gitmeta, provenance, report
-from agentbox.cli import main as cli_main, hooks_config
+from agentbox.cli import main as cli_main
+from agentbox import hooks as hookmod
 from agentbox.redact import redact, redact_text
 from agentbox.store import connect
 
@@ -155,18 +156,24 @@ def test_report_escapes_html(repo, tmp_path, monkeypatch):
     assert "<script>alert" not in h and "\\u003cscript\\u003ealert" in h and "<img src=x" not in h
 
 
-def test_hooks_config_shape():
-    c = hooks_config("python3")
-    assert set(c["hooks"]) >= {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"}
-    assert "agentbox hook" in c["hooks"]["Stop"][0]["hooks"][0]["command"]
-
-
-def test_install_refuses_existing_hooks(tmp_path, capsys):
-    p = tmp_path / "proj" / ".claude"
-    p.mkdir(parents=True)
-    (p / "settings.json").write_text(json.dumps({"hooks": {"Stop": []}}))
-    assert cli_main(["install-hooks", "--project", str(tmp_path / "proj")]) == 1
-    assert json.loads((p / "settings.json").read_text()) == {"hooks": {"Stop": []}}
+def test_install_merges_keeps_other_hooks_and_uninstall_removes_only_ours(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / ".claude").mkdir(parents=True)
+    theirs = {"model": "x", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify-me"}]}],
+                                      "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "guard"}]}]}}
+    f = proj / ".claude" / "settings.json"
+    f.write_text(json.dumps(theirs))
+    assert cli_main(["install-hooks", "--project", str(proj), "--command", "python -m agentbox hook"]) == 0
+    s1 = json.loads(f.read_text())
+    assert s1["model"] == "x"
+    assert set(hookmod.installed_events(s1)) == set(hookmod.EVENTS)
+    cmds = [h["command"] for g in s1["hooks"]["Stop"] for h in g["hooks"]]
+    assert "notify-me" in cmds and "python -m agentbox hook" in cmds
+    assert list((proj / ".claude").glob("settings.json.agentbox-backup-*"))      # backup kept
+    assert cli_main(["install-hooks", "--project", str(proj), "--command", "python -m agentbox hook"]) == 0
+    assert json.loads(f.read_text()) == s1                                       # idempotent, no duplicates
+    assert cli_main(["uninstall-hooks", "--project", str(proj)]) == 0
+    assert json.loads(f.read_text()) == theirs                                   # exactly back to theirs
 
 
 def test_audit_unavailable_message(monkeypatch):
@@ -361,3 +368,139 @@ def test_paths_via_symlink_still_attribute(repo, tmp_path):
     root = gitmeta.repo_root(repo)
     prov = replay.attribute_replay(root, gitmeta.head(repo), events, gitmeta.net_diff(root, gitmeta.head(repo)), root)
     assert prov.total == 1 and prov.unattributed == 0
+
+
+def test_concurrent_hooks_lose_nothing(tmp_path, repo):
+    """Parallel tool calls fire hooks at once. Before the fix, 2-3 of 40-80 events were lost
+    (lock timeouts and a race on creating the session row)."""
+    from concurrent.futures import ThreadPoolExecutor
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    home = tmp_path / "h"
+    env = {**os.environ, "AGENTBOX_HOME": str(home), "PYTHONPATH": src}
+
+    def fire(i):
+        p = {"session_id": "race", "hook_event_name": "PostToolUse", "cwd": str(repo),
+             "tool_name": "Read", "tool_use_id": f"t{i}", "tool_input": {"file_path": "x"}}
+        return subprocess.run([sys.executable, "-m", "agentbox", "hook"], input=json.dumps(p),
+                              text=True, capture_output=True, env=env).returncode
+
+    with ThreadPoolExecutor(30) as ex:
+        codes = list(ex.map(fire, range(30)))
+    assert codes == [0] * 30
+    con = connect(home)
+    assert con.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 30
+    assert con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
+
+
+def _session_with_stop(home, repo, sid="snap"):
+    collector.record({"session_id": sid, "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home)
+    collector.record({"session_id": sid, "hook_event_name": "UserPromptSubmit", "cwd": str(repo), "prompt": "add g"}, home=home)
+    (repo / "app.py").write_text("def f():\n    return 1\n\n\ndef g():\n    return 2\n")
+    collector.record({"session_id": sid, "hook_event_name": "PostToolUse", "cwd": str(repo), "tool_name": "Edit",
+                      "tool_use_id": "e1", "tool_input": {"file_path": str(repo / "app.py")},
+                      "tool_response": {"structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 6,
+                                        "lines": [" def f():", "     return 1", "+", "+", "+def g():", "+    return 2"]}]}},
+                     home=home)
+    collector.record({"session_id": sid, "hook_event_name": "Stop", "cwd": str(repo)}, home=home)
+
+
+def test_snapshot_keeps_old_reports_stable(repo, tmp_path):
+    """A report for a finished session must not change when the repo is edited later."""
+    from agentbox import views
+    home = tmp_path / "h"
+    _session_with_stop(home, repo)
+    (repo / "app.py").write_text("def f():\n    return 1\n\n\ndef g():\n    return 2\n# edited next day\nx = 1\n")
+    con = connect(home)
+    v = views.load_session(con, "snap")
+    assert v["source"]["kind"] == "snapshot"
+    assert v["prov"].total == 2 and v["prov"].unattributed == 0
+    live = views.load_session(con, "snap", live=True)
+    assert live["source"]["kind"] == "working_tree" and live["prov"].unattributed == 2
+
+
+def test_server_routes_and_guards(repo, tmp_path, monkeypatch):
+    import threading, urllib.request, urllib.error
+    from agentbox import server
+    home = tmp_path / "h"
+    monkeypatch.setenv("AGENTBOX_HOME", str(home))
+    _session_with_stop(home, repo)
+    srv = server.make_server("127.0.0.1", 0)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+
+    def get(path, host=None, method="GET"):
+        req = urllib.request.Request(base + path, method=method)
+        if host:
+            req.add_header("Host", host)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, r.read().decode(), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(), dict(e.headers)
+    try:
+        code, body, hdr = get("/")
+        assert code == 200 and "AgentBox sessions" in body and "default-src 'none'" in hdr["Content-Security-Policy"]
+        code, body, _ = get("/api/sessions")
+        assert code == 200 and json.loads(body)["sessions"][0]["id"] == "snap"
+        code, body, _ = get("/s/snap")
+        assert code == 200 and "/api/s/snap/stamp" in body
+        code, body, _ = get("/api/s/snap/stamp")
+        assert code == 200 and "stamp" in json.loads(body)
+        assert get("/s/nope")[0] == 404
+        assert get("/s/..%2f..%2fetc")[0] == 404
+        assert get("/", host="evil.example:80")[0] == 403          # DNS-rebinding guard
+        assert get("/", method="POST")[0] == 405
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_export_and_purge(repo, tmp_path, monkeypatch):
+    home = tmp_path / "h"
+    monkeypatch.setenv("AGENTBOX_HOME", str(home))
+    _session_with_stop(home, repo)
+    out = tmp_path / "site"
+    assert cli_main(["export", "--out", str(out)]) == 0
+    assert (out / "index.html").exists() and (out / "s" / "snap.html").exists()
+    assert "s/{id}.html" in (out / "index.html").read_text(encoding="utf-8")
+    assert cli_main(["purge", "snap"]) == 1                       # refuses without --yes
+    assert cli_main(["purge", "snap", "--yes"]) == 0
+    con = connect(home)
+    assert sum(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("events", "sessions", "snapshots")) == 0
+
+
+def test_doctor_runs_the_installed_hook(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("AGENTBOX_HOME", str(tmp_path / "h"))
+    proj = tmp_path / "p"
+    proj.mkdir()
+    shim = Path(__file__).resolve().parents[1] / "tools" / "hook.py"
+    assert cli_main(["install-hooks", "--project", str(proj), "--command", f'"{sys.executable}" "{shim}"']) == 0
+    assert cli_main(["doctor", "--project", str(proj)]) == 0
+    out = capsys.readouterr().out
+    assert "Hook command runs and records" in out and "[FAIL]" not in out
+
+
+def test_subagent_calls_are_tagged(repo, tmp_path):
+    from agentbox import views
+    home = tmp_path / "h"
+    collector.record({"session_id": "sub", "hook_event_name": "UserPromptSubmit", "cwd": str(repo), "prompt": "x"}, home=home)
+    collector.record({"session_id": "sub", "hook_event_name": "PostToolUse", "cwd": str(repo), "tool_name": "Read",
+                      "agent_id": "a1", "agent_type": "Explore", "tool_input": {"file_path": "app.py"}}, home=home)
+    con = connect(home)
+    v = views.load_session(con, "sub")
+    data = report.build_data(v["session"], v["events"], v["turns"], v["prov"], v["diff"], None, None)
+    assert data["calls"][0]["agent"] == "Explore"
+    assert views.session_rows(con)[0]["subagent_calls"] == 1
+
+
+def test_hook_shim_exits_0_when_package_missing(tmp_path):
+    """If AgentBox cannot even be imported (moved, half-installed), the hook must still not break the agent."""
+    import shutil
+    lone = tmp_path / "x" / "tools"
+    lone.mkdir(parents=True)
+    shutil.copy(Path(__file__).resolve().parents[1] / "tools" / "hook.py", lone / "hook.py")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    r = subprocess.run([sys.executable, "-I", "-S", str(lone / "hook.py")], input='{"session_id":"a"}', text=True,
+                       capture_output=True, env=env, cwd=str(tmp_path))
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == ""

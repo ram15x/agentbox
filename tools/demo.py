@@ -50,16 +50,21 @@ def patch(old: str, new: str):
     return out
 
 
-def main(out="agentbox-demo.html"):
-    tmp = Path(tempfile.mkdtemp(prefix="agentbox-demo-"))
-    repo, home = tmp / "slugkit", tmp / "store"
-    repo.mkdir()
+def main(out="agentbox-demo.html", home=None, sid=None, start=None, repo_name="slugkit", write=True, first_prompt=None,
+         repos_root=None, clean=False, live=False):
+    tmp = Path(repos_root) if repos_root else Path(tempfile.mkdtemp(prefix="agentbox-demo-"))
+    repo = tmp / repo_name
+    home = Path(home) if home else tmp / "store"
     g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
-    g("init", "-q"); g("config", "user.email", "demo@example.com"); g("config", "user.name", "demo")
-    (repo / "slug.py").write_text(BASE_PY); (repo / "test_slug.py").write_text(BASE_TEST)
-    g("add", "-A"); g("commit", "-qm", "base")
-    sid = "7f3c2a91-demo-4e1b-9a55-0c1d2e3f4a5b"
-    t = [time.time() - 140]
+    if (repo / ".git").exists():          # reuse the repo: put it back to its base commit
+        g("reset", "-q", "--hard"); g("clean", "-qfd")
+    else:
+        repo.mkdir(parents=True)
+        g("init", "-q"); g("config", "user.email", "demo@example.com"); g("config", "user.name", "demo")
+        (repo / "slug.py").write_text(BASE_PY); (repo / "test_slug.py").write_text(BASE_TEST)
+        g("add", "-A"); g("commit", "-qm", "base")
+    sid = sid or "7f3c2a91-demo-4e1b-9a55-0c1d2e3f4a5b"
+    t = [start if start is not None else time.time() - 140]
 
     def ev(name, dt=1.0, **kw):
         t[0] += dt
@@ -81,8 +86,8 @@ def main(out="agentbox-demo.html"):
              {"filePath": str(f), "structuredPatch": patch(old, new_text), "userModified": False})
 
     ev("SessionStart", 0, source="startup")
-    ev("UserPromptSubmit", 1, prompt="Fix slugify so it trims spaces and never leaves a hyphen at either end, "
-       "add a truncate_words(text, n) helper with tests, and make the tests pass.")
+    ev("UserPromptSubmit", 1, prompt=first_prompt or ("Fix slugify so it trims spaces and never leaves a hyphen at either end, "
+       "add a truncate_words(text, n) helper with tests, and make the tests pass."))
     tool("Read", {"file_path": str(repo / "slug.py")}, 0.4, 60, {"type": "text"})
     tool("Read", {"file_path": str(repo / "test_slug.py")}, 0.3, 55, {"type": "text"})
     tool("Bash", {"command": "python -m pytest -q", "description": "Run the test suite"}, 3.5, 2900, {"stdout": "1 passed"})
@@ -92,9 +97,14 @@ def main(out="agentbox-demo.html"):
     cmd = ("cat >> test_slug.py <<'EOF'\n\n\ndef test_edges():\n    assert slugify(\"  Hello, World!  \") == \"hello-world\"\n"
            "    assert slugify(\"--a--\") == \"a\"\nEOF\npython -m pytest -q; ls build")
     (repo / "test_slug.py").write_text(BASE_TEST + "\n\ndef test_edges():\n    assert slugify(\"  Hello, World!  \") == \"hello-world\"\n    assert slugify(\"--a--\") == \"a\"\n")
-    tool("Bash", {"command": cmd}, 4.2, 3400, fail="Exit code 2\nls: cannot access 'build': No such file or directory")
+    if clean:
+        tool("Bash", {"command": cmd.replace("; ls build", "")}, 4.2, 3400, {"stdout": "2 passed"})
+    else:
+        tool("Bash", {"command": cmd}, 4.2, 3400, fail="Exit code 2\nls: cannot access 'build': No such file or directory")
     py2 = py + '\n\ndef truncate_words(text, n):\n    """Return the first n words of text."""\n    return " ".join(text.split()[:max(n, 0)])\n'
     edit("slug.py", py2, 3.0)
+    if live:   # stop mid-session: the dashboard shows it as running
+        return None
     ev("Stop", 1)
 
     ev("UserPromptSubmit", 22, prompt="Also add slug_unique(text, existing) that appends -2, -3 and so on when the slug is taken.")
@@ -139,11 +149,38 @@ def main(out="agentbox-demo.html"):
         {"text": "Document truncate_words in the README.", "status": "missing",
          "note": "No README was added or changed.", "evidence": []},
     ]}
+    if clean:
+        for r in audit["reqs"]:
+            if r["status"] in ("partial", "missing"):
+                r["status"], r["note"] = "done", "Done in this session."
+    con.execute("INSERT INTO audits(session_id,ts,auditor,base,ask,ok,result) VALUES(?,?,?,?,?,?,?)",
+                (sid, t[0], "example", s["head_start"], "", 1, json.dumps(audit)))
+    if not write:
+        return None
     data = report.build_data(s, events, turns, prov, diff, audit, None)
     Path(out).write_text(report.render_data(data), encoding="utf-8")
     print(f"wrote {out}  ({prov.total} added lines, {prov.unattributed} unexplained)")
     return out
 
 
+def fleet(store: str, n: int = 6):
+    """Fill a store with several demo sessions spread over the past week (for the dashboard)."""
+    now = time.time()
+    plan = [(6.2, "slugkit", "Make slugify handle accented letters by transliterating them to ASCII.", True, False),
+            (4.9, "billing-api", "Add an idempotency key to the refund endpoint and cover retries with tests.", False, False),
+            (3.1, "slugkit", "Fix slugify so it trims spaces and never leaves a hyphen at either end.", True, False),
+            (1.6, "web-console", "Debounce the search box and show an empty state when nothing matches.", True, False),
+            (0.4, "billing-api", "Log the request id on every 5xx response and add a regression test.", False, False),
+            (0.0, "slugkit", "Add a slug_unique helper and document the slug rules in the README.", True, True)]
+    roots = Path(tempfile.mkdtemp(prefix="agentbox-fleet-"))
+    for i, (days, name, prompt, clean, live) in enumerate(plan[:n]):
+        main(None, home=store, sid=f"demo{i}-{name}-{int(now)}", start=now - days * 86400 - (40 if live else 140),
+             repo_name=name, write=False, first_prompt=prompt, repos_root=roots, clean=clean, live=live)
+    print(f"filled {store} with {min(n, len(plan))} demo sessions")
+
+
 if __name__ == "__main__":
-    main(*(sys.argv[1:2]))
+    if len(sys.argv) > 2 and sys.argv[1] == "--fleet":
+        fleet(sys.argv[2])
+    else:
+        main(*(sys.argv[1:2]))

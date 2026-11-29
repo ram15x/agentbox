@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS sessions(
   dirty_start INTEGER,
   start_known INTEGER DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS snapshots(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  ts REAL NOT NULL,
+  base TEXT,
+  data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_snap_session ON snapshots(session_id, id);
 CREATE TABLE IF NOT EXISTS audits(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
@@ -51,17 +59,34 @@ def db_path(home: Path | None = None) -> Path:
     return (home or home_dir()) / "agentbox.db"
 
 
-def connect(home: Path | None = None) -> sqlite3.Connection:
-    h = home or home_dir()
+SCHEMA_VERSION = 2
+
+
+def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection:
+    """busy_ms: how long a writer waits for the lock. Hooks run concurrently when the agent makes
+    parallel tool calls, so writers must queue, not fail (Claude Code's hook timeout here is 10 s)."""
+    h = Path(home) if home else home_dir()
     h.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(db_path(h)), timeout=0.5)
+    con = sqlite3.connect(str(db_path(h)), timeout=busy_ms / 1000, isolation_level=None)
     con.row_factory = sqlite3.Row
-    try:
-        con.execute("PRAGMA journal_mode=WAL")
-    except sqlite3.DatabaseError:
-        pass
-    con.execute("PRAGMA busy_timeout=300")
-    con.executescript(SCHEMA)
+    con.execute(f"PRAGMA busy_timeout={int(busy_ms)}")
+    if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+        # first use only: schema creation needs the write lock, so do it once, not on every hook
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                for stmt in SCHEMA.split(";"):
+                    if stmt.strip():
+                        con.execute(stmt)
+                con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        try:
+            con.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.DatabaseError:
+            pass
     return con
 
 

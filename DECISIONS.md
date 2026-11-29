@@ -46,3 +46,11 @@
 - E2E run with real judge: 4/4 requirement verdicts correct; pr-audit's aggregate said 'done' with one requirement missing -> reported to the PR Intent Audit work.
 - (g) Full pipeline on Windows: live session recorded by AgentBox collector -> provenance 13/13 -> HTML report. CI workflow added from examples/ci.yml by owner. First slice complete.
 - (h) Interactive report UI (flight trace, line provenance by prompt colour, requirement -> call/line links), demo generator, screenshot. Real-capture replay after the owner hand-copied hook settings: the 24 settings.json lines are correctly unexplained; all 25 agent-written lines across 3 real sessions attributed.
+
+## 2026-11-29 (i) v0.2: dashboard, snapshots, concurrency, setup
+- Dashboard (`serve`, `export`) reuses the report's visual language; activity strip of sessions; live updates by polling a cheap stamp (event count, snapshot id, audit id) rather than websockets (stdlib only).
+- Reports now read end-of-session snapshots. Found while designing the dashboard: old reports silently included later edits.
+- Concurrency: measured event loss under parallel hooks, fixed, regression-tested.
+- install-hooks merges (backup, idempotent, uninstall restores the file exactly); doctor actually runs the installed hook.
+- Server is read-only, 127.0.0.1, Host-header checked, strict CSP; it never runs the intent audit (that sends code to an LLM).
+- Rejected for now: websockets/live streaming (needs a dependency), a JS framework (single-file HTML keeps reports portable), auth on the server (local-only bind instead).

@@ -33,3 +33,9 @@ Method v1 (`provenance.py`, kept as the baseline): attribute each added line to 
 
 ### First session recorded by AgentBox's own collector (2026-11-29, Windows, Claude Code 2.1.332, `claude -p`)
 Session f84c1bb6: 16 events, tools Bash 1 / Edit 2 / Glob 1 / Read 2. Net diff 13 added non-blank lines (slug.py 8, test_slug.py 5); provenance v2 attributed 13/13 to turn 1 Edit calls, which matches the session. Collector ran as a Windows hook with no errors and no agent disruption. Still n=1 for the full pipeline.
+
+### v0.2 robustness checks (2026-11-29)
+- **Parallel hooks.** Measured by firing N hook processes at once into one store. Before: N=40 lost 2, N=80 lost 3 (300 ms lock wait, schema creation on every connect, and a race on creating the session row that rolled back the losing event). After (5 s lock wait, schema created once, `INSERT OR IGNORE`, git work moved outside the write lock, retries): N=10/40/80/120 all stored, 0 lost. CI regression test: 30 at once.
+- **Stable reports.** At every Stop the collector stores a compressed snapshot of the diff and the changed files. Reports and the dashboard read the latest snapshot, so editing the repo later no longer changes an old session's report (test: `test_snapshot_keeps_old_reports_stable`). `--live` shows the working tree instead.
+- **Windows short names.** CI on Windows found Edit lines going unattributed because payload paths used the 8.3 short temp name (`RUNNER~1`) while git reported the long one. Paths are now compared after resolving both; test reproduces it with a symlink.
+- **Hook overhead** (Linux container, Python 3.13, 30 runs): tool-call hook median 38 ms (max 55), of which Python start-up is 17 ms; end-of-turn hook with snapshot median 80 ms. Windows numbers: run `agentbox doctor`.

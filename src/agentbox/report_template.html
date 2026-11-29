@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
@@ -28,6 +29,12 @@ button{font:inherit;color:inherit}
 .rec{display:inline-flex;align-items:center;gap:6px}
 .rec::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
 .top .sp{flex:1}
+.back{color:var(--ink2);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12.5px}
+.back:hover{border-color:var(--line2);color:var(--ink)}
+.rec.live::before{background:var(--flag);box-shadow:0 0 8px var(--flag);animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+.note{margin-top:18px;padding:10px 14px;border:1px solid var(--line2);background:var(--raise);border-radius:8px;color:var(--ink2);font-size:14px}
+.agent{font:11px var(--sans);color:#C9B8FF;border:1px solid rgba(179,157,242,.45);border-radius:5px;padding:0 5px;white-space:nowrap}
 .sid{font-family:var(--mono);font-size:12.5px;color:var(--ink2);background:var(--raise);border:1px solid var(--line);padding:3px 8px;border-radius:6px;cursor:pointer}
 .sid:hover{border-color:var(--line2)}
 h1{font:600 clamp(24px,2.6vw,36px)/1.18 var(--disp);letter-spacing:-.018em;margin:22px 0 10px;max-width:52ch;text-wrap:balance}
@@ -194,7 +201,8 @@ var app = document.getElementById("app");
 var top = el("div","top");
 var mark = el("span","mark"); mark.appendChild(el("i")); mark.appendChild(document.createTextNode("AgentBox"));
 top.appendChild(mark);
-top.appendChild(el("span","rec", "Recorded locally"));
+if (D.links && D.links.index){ var bk = el("a","back","All sessions"); bk.href = D.links.index; top.appendChild(bk); }
+var recEl = el("span","rec", "Recorded locally"); top.appendChild(recEl);
 top.appendChild(el("span","sp"));
 var sid = el("button","sid", String(S.session_id||"").slice(0,8));
 sid.title = "Copy full session id"; sid.addEventListener("click", function(){
@@ -232,6 +240,9 @@ app.appendChild(figs);
 
 if (!S.start_known) app.appendChild(el("div","banner","Recording began after the session started, so the base commit is the state when the first event arrived. Earlier edits are missing."));
 if (S.dirty_start) app.appendChild(el("div","banner","The working tree already had changes when the session started. Those lines show up as not explained."));
+var SRC = D.source || {};
+if (SRC.kind === "working_tree") app.appendChild(el("div","note","Showing the repository as it is now: no end-of-session snapshot exists yet (the session is still running, or it was recorded by an older AgentBox). Edits made after the session also appear here."));
+else if (SRC.kind === "snapshot" && SRC.stale) app.appendChild(el("div","note","The agent kept working after the last snapshot ("+fmtT(SRC.ts)+"). The diff below is the state at that snapshot; the newest calls appear in the trace but may not have lines yet."));
 
 /* ---------- trace ---------- */
 var trace = el("section","trace");
@@ -334,7 +345,7 @@ turns.forEach(function(t){
   var ul = el("ul","calls");
   mine.forEach(function(c){
     var li = el("li","call"+(c.ok?"":" fail")); li.tabIndex=0;
-    li.appendChild(el("span","tool",c.tool)); li.appendChild(el("span","lb",c.label||""));
+    li.appendChild(el("span","tool",c.tool)); li.appendChild(el("span","lb",c.label||"")); if (c.agent) li.appendChild(el("span","agent",c.agent));
     li.appendChild(el("span","w","")); bindCall(li, c.id); callRowEls[c.id]=li; ul.appendChild(li);
   });
   box.appendChild(ul); ts.appendChild(box);
@@ -417,7 +428,7 @@ function showTip(target, c, ev){
     tt.appendChild(document.createTextNode(c.tool+(c.ok?"":" (failed)"))); tip.appendChild(tt);
     var dl = el("dl");
     function row(k,v){ dl.appendChild(el("dt",null,k)); dl.appendChild(el("dd",null,v)); }
-    row("Prompt", String(c.turn)); if (c.label) row(c.kind==="shell"?"Command":"Target", c.label);
+    row("Prompt", String(c.turn)); if (c.agent) row("Agent", c.agent); if (c.label) row(c.kind==="shell"?"Command":"Target", c.label);
     row("At", fmtT(c.ts)); row("Took", c.dur!=null ? dur(c.dur/1000) : "-");
     var n=(lineEls[c.id]||[]).length; if (n) row("Wrote", plural(n,"line")+" that survived");
     tip.appendChild(dl);
@@ -461,6 +472,15 @@ foot.appendChild(el("span",null,"Nothing in this file was sent anywhere: it was 
 app.appendChild(foot);
 
 lastW = Math.round(svg.getBoundingClientRect().width); drawTrace();
+if (D.links && D.links.stamp){
+  try{ var sy = sessionStorage.getItem("abScroll:"+location.pathname); if (sy){ sessionStorage.removeItem("abScroll:"+location.pathname); scrollTo(0, +sy); } }catch(e){}
+  var stamp = null;
+  var poll = function(){ fetch(D.links.stamp, {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+      if (stamp !== null && j.stamp !== stamp){ try{ sessionStorage.setItem("abScroll:"+location.pathname, String(scrollY)); }catch(e){} location.reload(); return; }
+      stamp = j.stamp; recEl.textContent = j.live ? "Live: updates as the agent works" : "Recorded locally"; recEl.classList.toggle("live", !!j.live);
+      setTimeout(poll, j.live ? 2500 : 10000); }).catch(function(){ setTimeout(poll, 10000); }); };
+  poll();
+}
 function fitSide(){ side.classList.toggle("stick", side.scrollHeight < window.innerHeight - 32 && main.scrollHeight > side.scrollHeight); }
 fitSide(); window.addEventListener("resize", fitSide);
 var lastW = 0; function maybeRedraw(){ var w = Math.round(svg.getBoundingClientRect().width); if (w && w !== lastW){ lastW = w; drawTrace(); } }

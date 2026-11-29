@@ -148,15 +148,19 @@ def replay(events, repo: str, base: str, root: str | None = None):
     return files
 
 
-def attribute_replay(repo: str, base: str, events, diff_text: str, root: str | None = None) -> Provenance:
+def attribute_replay(repo: str, base: str, events, diff_text: str, root: str | None = None,
+                     finals: dict | None = None) -> Provenance:
+    """finals: path -> file text at the moment to explain (a snapshot); default: read the working tree."""
     files = replay(events, repo, base, root)
     prov = Provenance()
     for fd in diffparse.parse(diff_text):
-        fp = Path(repo) / fd.path
-        try:
-            final = fp.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            final = []
+        if finals is not None and fd.path in finals:
+            final = finals[fd.path].splitlines()
+        else:
+            try:
+                final = (Path(repo) / fd.path).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                final = []
         st = files.get(fd.path)
         if st is None:
             st = [[t, None] for t in _base_lines(repo, base, fd.path)]

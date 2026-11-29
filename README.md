@@ -3,47 +3,61 @@
 A local flight recorder and auditor for Claude Code sessions. It answers two questions about what a coding agent did:
 
 1. **Which prompt and which tool call wrote each line of the final diff?** (line-level provenance)
-2. **Did the change do what was asked?** (per-requirement verdicts from [PR Intent Audit](../pr-intent-audit), a separate project, called through an adapter)
+2. **Did the change do what was asked?** (per-requirement verdicts from PR Intent Audit, a separate project of mine, called through an adapter)
 
 Everything stays on your machine: SQLite in `~/.agentbox`, no network, standard library only.
 
 ![AgentBox session report: requirements linked to the prompt and tool call that wrote each line](docs/report.png)
 
-The report is one offline HTML file. Its flight trace shows every tool call over time, coloured by prompt and sized by duration, with failed calls in orange. The diff tags every added line with the call that wrote it, and lines no recorded call explains are hatched. Each requirement links to the calls and lines that delivered it. Hover anything to highlight what it connects to; click to pin. See it without Claude Code: `python tools/demo.py demo.html` (a scripted demo session, not a real agent run).
+**The session report** is one offline HTML file. The flight trace shows every tool call over time, coloured by prompt and sized by duration, with failed calls in orange. The diff tags every added line with the call that wrote it; lines no recorded call explains are hatched. Each requirement links to the calls and lines that delivered it. Hover anything to highlight what it connects to, click to pin, Esc to clear.
+
+![AgentBox dashboard: every recorded session on an activity strip, with a running session highlighted](docs/dashboard.png)
+
+**The dashboard** (`agentbox serve`) lists every recorded session on an activity strip and a searchable list. While an agent is working, its row and its report update by themselves.
+
+Try both without Claude Code: `python tools/demo.py --fleet demo-store` then `AGENTBOX_HOME=demo-store agentbox serve` (scripted demo sessions, not real agent runs), or `python tools/demo.py demo.html` for a single report.
+
+## Quick start
+```
+pip install -e .
+agentbox install-hooks --project path/to/repo   # adds AgentBox's hooks; your other hooks stay, the old file is backed up
+agentbox doctor --project path/to/repo          # checks git, the store, and that the installed hook really records
+# work with Claude Code in that repo, then:
+agentbox serve                                  # dashboard at http://127.0.0.1:8765
+```
+| Command | What it does |
+|---|---|
+| `install-hooks` / `uninstall-hooks` | Add or remove only AgentBox's hooks (`--project DIR` or `--user` for every repo). Re-installing never duplicates. |
+| `doctor` | Checks Python, git, the store, the installed hook (runs it and times it), and the intent-audit setup. |
+| `serve` | Local dashboard, live while a session runs. Binds to 127.0.0.1. |
+| `export --out DIR` | The dashboard and every report as static HTML files. |
+| `sessions`, `show`, `provenance` | Terminal views. `provenance --json` for scripts. |
+| `report SESSION [--audit]` | One session's report (`last` = newest). `--audit` runs the intent check first. |
+| `audit SESSION` / `check --repo --base --ask` | Intent audit of a session, or of any repo state against a list of requirements. |
+| `payloads` | Raw (redacted) hook events, for checking what Claude Code sends. |
+| `purge SESSION \| --older-than DAYS \| --all --yes` | Delete recordings permanently. |
+
+Intent audit setup: set `AGENTBOX_PR_AUDIT` to a pr-intent-audit checkout and `AGENTBOX_PR_AUDIT_PYTHON` to its virtualenv's Python; API keys are read from that project's `.env`. The dashboard never runs the audit, because the audit sends code to an LLM provider; it stays an explicit command.
 
 ## What is actually shown (and what is not)
 | Claim | Evidence | Strength |
 |---|---|---|
-| Hook payload fields are read correctly | 2 real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, but n=2 |
+| Hook payload fields are read correctly | real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, n=3 sessions |
 | Provenance is accurate | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote; real-world accuracy **not measured** |
-| Provenance works on real payloads | the 2 real sessions replay to 11/11 lines attributed correctly | plumbing check, not an accuracy rate |
+| Provenance works on real payloads | 3 real sessions: all 25 agent-written lines attributed; 24 hand-edited settings lines correctly flagged as not written by the agent | plumbing check, not an accuracy rate |
 | Intent audit integration works | 1 real run with a real LLM judge: 4/4 requirement verdicts correct, incl. a planted missing one | n=1 |
-| Collector never breaks the agent | tests: bad input and an unwritable store both exit 0 with no output, via `python -m agentbox hook` and `tools/hook.py` | tested |
+| No events lost when hooks fire in parallel | measured: 120 hook processes at once, 120/120 stored (before the fix: 3 of 80 lost); CI runs 30 at once | measured + regression test |
+| Old reports do not change when the repo changes later | end-of-session snapshots; test edits the repo after a session and checks the report | tested in CI |
+| The collector never breaks the agent | bad input, unwritable store, import failure: exit 0, no output | tested in CI |
+| Works on Windows and Linux | CI on both, Python 3.10 and 3.12; one live Windows session recorded end to end | real, small n |
 
-Not tested yet: concurrent hook writers from parallel tool calls, a full session recorded by AgentBox's own collector on Windows, subagents.
-
-## Quick start (use a scratch repo, not a real one)
-```
-pip install -e .
-agentbox install-hooks --project path/to/scratch-repo   # prints/writes .claude/settings.json; refuses if hooks already exist
-# without pip install, use:  python <agentbox>/tools/hook.py   as the hook command (see examples/scratch-settings.json)
-# run a Claude Code session in that repo, then:
-agentbox sessions
-agentbox show <session-prefix>
-agentbox provenance <session-prefix>
-agentbox report <session-prefix | last> --out report.html [--audit]   # --audit runs the intent check first
-agentbox payloads --limit 10          # raw (redacted) events, to check fields
-```
-Intent audit: set `AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` and `AGENTBOX_PR_AUDIT_PYTHON=<its .venv python>`; keys are read from that project's `.env`. Then `agentbox audit <session>` (uses the session's prompts as the ask), or audit any repo state directly:
-```
-agentbox check --repo ../agentbox-scratch --base fbe39ca --ask examples/scratch_ask.txt
-```
+Hook overhead (Linux container, Python 3.13): 38 ms median per tool call (Python start-up alone is 17 ms), 80 ms for the end-of-turn hook that takes the snapshot. `agentbox doctor` measures it on your machine.
 
 ## How provenance works
-**v2** (`src/agentbox/replay.py`, CLI default): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`) and Bash heredoc (`cat > f`, `cat >> f`) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the real file on disk. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
+**v2** (`src/agentbox/replay.py`, used everywhere): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`) and Bash heredoc (`cat > f`, `cat >> f`) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the file as it was when the agent stopped. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
 **v1** (`src/agentbox/provenance.py`, baseline): give each added line to the latest call that inserted identical text.
 
-Benchmark (`bench/planted.py`, 100 sessions per category, seed 7; share of added lines attributed correctly):
+Benchmark (`bench/planted.py`, 100 simulated sessions per category, seed 7; share of added lines attributed correctly):
 
 | category | v1 | v2 |
 |---|---|---|
@@ -56,18 +70,21 @@ Benchmark (`bench/planted.py`, 100 sessions per category, seed 7; share of added
 | events out of order | 92% | 99% |
 | 15% of events lost | 73% | 96% |
 
-Caveat: the simulator and v2 were written by the same person, so friendly categories score well partly by construction; the adversarial rows are the informative ones. Session-level numbers, Wilson CIs and known failure modes are in `docs/EVIDENCE.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
+The simulator and v2 were written by the same person, so friendly categories score well partly by construction; the adversarial rows are the informative ones. Session-level numbers, Wilson CIs and known failure modes: `docs/EVIDENCE.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
 
-Real captures found two things the simulator had missed (agents write files with Bash heredocs, including appends, sometimes inside a command that "fails"); both are handled now. More real sessions will likely find more.
+Real use found what the simulator had missed, three times: agents write files with Bash heredocs (including appends, sometimes inside a command that "fails"), and Windows can name one folder two ways (`RUNNER~1` vs `runneradmin`). All three are handled and tested now. More real sessions will likely find more.
 
 ## Privacy
-Regex redaction runs before anything is stored (API keys, tokens, private keys, `*_KEY=` assignments, JSON secret fields). It is best-effort, **not a guarantee**. The collector prints nothing (on some hook events stdout would be added to the model's context) and always exits 0.
+- Regex redaction runs before anything is stored (API keys, tokens, private keys, `*_KEY=` assignments, JSON secret fields). It is best-effort, **not a guarantee**.
+- The collector prints nothing (on some hook events stdout would be added to the model's context) and always exits 0.
+- `serve` listens on 127.0.0.1, answers GET only, rejects requests addressed to any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy. Session content is rendered as text, never as markup.
+- `purge` deletes recordings for good.
 
 ## Prior art
-Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, agent-strace and more; see `docs/PRIOR_ART.md`). AgentBox's angle is narrower: line-level provenance measured against known answers, plus requirement-level intent verdicts. The capture itself is not novel.
+Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, agent-strace and more; see `docs/PRIOR_ART.md`). AgentBox's angle is narrower: line-level provenance measured against known answers, plus requirement-level intent verdicts linked to the calls that delivered them. The capture itself is not novel.
 
 ## Layout
-`src/agentbox/` collector, store, redaction, git helpers, provenance v1/v2, audit adapter, report, CLI · `bench/` planted-edit benchmark and results · `tools/` hook shim, Day-1 payload capture, replay of captures · `docs/` evidence, raw payload notes, prior art · `DECISIONS.md` how the plan changed and why.
+`src/agentbox/` collector, store, redaction, snapshots, provenance v1/v2, audit adapter, report and dashboard, local server, CLI · `bench/` planted-edit benchmark and results · `tools/` hook shim, demo generator, Day-1 payload capture and replay · `docs/` evidence, raw payload notes, prior art · `DECISIONS.md` how the plan changed and why.
 
 ## Not built
-Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), subagent views, a labelled corpus of real sessions for a real-world accuracy number.
+Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), a labelled corpus of real sessions for a real-world accuracy number, recording of non-Claude agents.

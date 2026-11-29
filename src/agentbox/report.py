@@ -32,7 +32,7 @@ def _label(tool: str, ti: dict, repo_root: str | None) -> tuple[str, str]:
 
 
 def build_data(session: dict, events: list, turns, prov, diff_text: str, audit: dict | None,
-               audit_error: str | None) -> dict:
+               audit_error: str | None, source: dict | None = None, links: dict | None = None) -> dict:
     root = session.get("repo_root")
     owner = {(x.path, x.line): x.event_id for x in prov.lines}
     calls, turn_of_prompt, t_index = [], {}, 0
@@ -46,7 +46,8 @@ def build_data(session: dict, events: list, turns, prov, diff_text: str, audit: 
                           "kind": TOOL_KIND.get(e["tool_name"] or "", "other"),
                           "ok": e["event"] == "PostToolUse", "ts": e["ts"],
                           "dur": p.get("duration_ms"), "label": label, "detail": detail,
-                          "error": str(p.get("error") or "")[:300]})
+                          "error": str(p.get("error") or "")[:300],
+                          "agent": p.get("agent_type") or (p.get("agent_id") and "subagent") or None})
     tts = {}
     for e in events:
         if e["event"] == "UserPromptSubmit":
@@ -94,6 +95,8 @@ def build_data(session: dict, events: list, turns, prov, diff_text: str, audit: 
         "attribution": {"added": prov.total, "unattributed": prov.unattributed},
         "audit": {"verdict": str(audit.get("pr_verdict")), "reqs": reqs} if audit else None,
         "audit_error": audit_error,
+        "source": source,
+        "links": links or {},
     }
 
 
@@ -110,6 +113,3 @@ def render_data(data: dict) -> str:
               .replace("__DATA__", _embed(data))
 
 
-def render(session, turns, summary, prov, audit, audit_error, tool_counts, events=None, diff_text=""):
-    """Backwards-compatible entry point used by the CLI."""
-    return render_data(build_data(session, events or [], turns, prov, diff_text, audit, audit_error))
