@@ -18,6 +18,8 @@ from pathlib import Path
 root = Path(sys.argv[1]); repo = Path(sys.argv[2]); ask = Path(sys.argv[3]).read_text(encoding="utf-8")
 base = sys.argv[4]; retrieval = sys.argv[5]
 sys.path.insert(0, str(root / "src"))
+from pr_audit.env import load_env
+load_env(root / ".env")  # keys live in pr-intent-audit/.env; only its own CLI loaded them before
 from pr_audit.local import bundle_from_git
 from pr_audit.pipeline import make_pipeline
 from pr_audit.audit import run_audit

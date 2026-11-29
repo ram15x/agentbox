@@ -96,6 +96,19 @@ def cmd_audit(a):
     return 0
 
 
+def cmd_check(a):
+    """Audit any repo state against an ask, without a recorded session (pr-intent-audit via the adapter)."""
+    try:
+        res = audit_mod.run(a.repo, Path(a.ask).read_text(encoding="utf-8"), a.base, a.retrieval)
+    except audit_mod.AuditUnavailable as e:
+        print(f"audit unavailable: {e}", file=sys.stderr)
+        return 2
+    print(f"PR verdict: {res['pr_verdict']}")
+    for r in res["reqs"]:
+        print(f"  [{r['status']:>7}] {r['text']}" + (f"  -- {r['note'][:120]}" if r.get('note') else ""))
+    return 0
+
+
 def cmd_report(a):
     con = connect()
     sid, s, ev, turns, inserts = _load(con, a.session)
@@ -130,6 +143,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("show"); p.add_argument("session"); p.set_defaults(f=cmd_show)
     p = sub.add_parser("provenance"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_prov)
     p = sub.add_parser("audit"); p.add_argument("session"); p.add_argument("--ask"); p.add_argument("--base"); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_audit)
+    p = sub.add_parser("check"); p.add_argument("--repo", default="."); p.add_argument("--base", default="HEAD"); p.add_argument("--ask", required=True); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_check)
     p = sub.add_parser("report"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--out", default="agentbox-report.html"); p.set_defaults(f=cmd_report)
     p = sub.add_parser("payloads"); p.add_argument("--session"); p.add_argument("--limit", type=int, default=20); p.add_argument("--width", type=int, default=400); p.set_defaults(f=cmd_payloads)
     a = ap.parse_args(argv)

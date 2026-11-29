@@ -36,3 +36,10 @@
 - n=900 simulated: v2 >= v1 everywhere; weakest: lost events (81% of sessions fully right), mixed/heavy-repeat human edits (88%).
 - Not claimed: real-world accuracy. Needs real sessions with labelled ground truth.
 - First v2 run on the REAL captures attributed only 6/11 lines: the real agent used `cat >> file <<EOF` (append) which the heredoc parser missed. Fixed (parser + simulator now include appends); real captures back to 11/11. Lesson: the simulator only knows what I thought of; real captures keep finding gaps, so every new real session should be replayed.
+
+## 2026-11-29 (f) PR Intent Audit integration
+- Kept pr-intent-audit as a separate repo (own history, still being worked on); AgentBox calls it via the subprocess adapter, no code copied.
+- Verified against the real pr_audit source (container): without keys -> clean AuditUnavailable; with a stand-in keyword judge -> correct per-requirement output through the real run_audit.
+- Bug found: only pr-audit's CLI loaded its .env, so via the adapter the LLM judge would never see keys. Runner now calls load_env(root/.env). Test added.
+- Added `agentbox check --repo --base --ask` (audit without a recorded session).
+- Real LLM run must happen on the owner's machine (container cannot reach Groq/Gemini).

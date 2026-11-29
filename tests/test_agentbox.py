@@ -276,3 +276,29 @@ def test_replay_heredoc_append_real_command(repo, tmp_path):
     base = gitmeta.head(repo)
     prov = replay.attribute_replay(str(repo), base, events, gitmeta.net_diff(str(repo), base), str(repo))
     assert prov.lines and all(x.tool == "Bash" for x in prov.lines if x.path == "t.py")
+
+
+def test_adapter_runner_loads_dotenv_and_reports_errors(tmp_path, monkeypatch, repo):
+    """Fake pr_audit package: proves the runner loads <root>/.env and that failures become AuditUnavailable."""
+    from agentbox import audit
+    pkg = tmp_path / "pra" / "src" / "pr_audit"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "env.py").write_text("import os\ndef load_env(p):\n    import os.path\n    if not os.path.exists(p): return\n    for l in open(p):\n        k,v=l.strip().split('=',1); os.environ[k]=v\n")
+    (pkg / "local.py").write_text("def bundle_from_git(repo, ask, base, head): return ask\n")
+    (pkg / "pipeline.py").write_text(
+        "import os, types\n"
+        "def make_pipeline(*a, **k):\n"
+        "    if os.environ.get('GROQ_API_KEY') != 'k': raise ValueError('no key')\n"
+        "    return types.SimpleNamespace(scorer=None, clf=None, cfg={'tau':0.5,'band':0.1}, judge=None)\n")
+    (pkg / "audit.py").write_text(
+        "import types\n"
+        "def run_audit(b, s, c, tau, band, judge):\n"
+        "    r = types.SimpleNamespace(id=1, text=b, status='done', score=0.9, evidence=[], note='')\n"
+        "    return types.SimpleNamespace(pr_verdict='done', creep=[], reqs=[r])\n")
+    monkeypatch.setenv("AGENTBOX_PR_AUDIT", str(tmp_path / "pra"))
+    with pytest.raises(audit.AuditUnavailable, match="no key"):
+        audit.run(str(repo), "ask", "HEAD")
+    (tmp_path / "pra" / ".env").write_text("GROQ_API_KEY=k\n")
+    out = audit.run(str(repo), "do the thing", "HEAD")
+    assert out["pr_verdict"] == "done" and out["reqs"][0]["text"] == "do the thing"

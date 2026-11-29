@@ -1,0 +1,4 @@
+Run the tests, fix the failing one in slug.py.
+Add a function truncate_words(text, n) to slug.py.
+Add a test for truncate_words in test_slug.py.
+Add a README section explaining truncate_words.
