@@ -40,7 +40,7 @@ svg.act{display:block;width:100%;height:118px;overflow:visible}
 .act .s{cursor:pointer;transition:opacity .15s}
 .act .s:hover,.act .s.hl{filter:brightness(1.25)}
 body.focus .act .s:not(.hl){opacity:.25}
-.act .draw{animation:sweep 1.1s cubic-bezier(.2,.7,.2,1) both}
+.act .draw{animation:sweep 1.1s cubic-bezier(.2,.7,.2,1) backwards}
 @keyframes sweep{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 
 .tools{display:flex;gap:10px;margin:24px 0 12px;flex-wrap:wrap;align-items:center}
@@ -112,7 +112,7 @@ function header(){
   var live = rows.filter(function(r){ return r.live; }).length, repos = {}; rows.forEach(function(r){ repos[r.repo]=1; });
   h1.textContent = rows.length ? (live ? (live===1 ? "An agent is working right now" : live+" agents are working right now") : "Recorded agent sessions") : "No sessions recorded yet";
   while (sub.firstChild) sub.removeChild(sub.firstChild);
-  if (rows.length){ sub.appendChild(document.createTextNode(rows.length+" sessions across "+Object.keys(repos).length+(Object.keys(repos).length===1?" repository":" repositories")+". The newest started ")); sub.appendChild(el("b",null,ago(rows[0].start))); sub.appendChild(document.createTextNode(". Open one to see which prompt and tool call wrote each line.")); }
+  if (rows.length){ sub.appendChild(document.createTextNode(rows.length+(rows.length===1?" session":" sessions")+" across "+Object.keys(repos).length+(Object.keys(repos).length===1?" repository":" repositories")+". The newest started ")); sub.appendChild(el("b",null,ago(rows[0].start))); sub.appendChild(document.createTextNode(". Open one to see which prompt and tool call wrote each line.")); }
   var cur = sel.value; while (sel.firstChild) sel.removeChild(sel.firstChild);
   var o = el("option",null,"All repositories"); o.value=""; sel.appendChild(o);
   Object.keys(repos).sort().forEach(function(r){ var oo=el("option",null,base(r)); oo.value=r; oo.title=r; sel.appendChild(oo); }); sel.value=cur;

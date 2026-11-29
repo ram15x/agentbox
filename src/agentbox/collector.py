@@ -36,11 +36,9 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
         # git runs OUTSIDE the write lock: other hooks must not wait for it
         meta = None
         if known is None:
-            root = gitmeta.repo_root(cwd) if cwd else None
-            where = root or cwd
-            dirty = gitmeta.is_dirty(where) if where else None
-            meta = (sid, cwd, root, ts, gitmeta.head(where) if where else None,
-                    gitmeta.branch(where) if where else None, None if dirty is None else int(dirty),
+            root, head, branch = gitmeta.describe(cwd) if cwd else (None, None, None)
+            dirty = gitmeta.is_dirty(root) if root else None
+            meta = (sid, cwd, root, ts, head, branch, None if dirty is None else int(dirty),
                     1 if event == "SessionStart" else 0)
         head_end, snap, snap_base = None, None, None
         if event in ("Stop", "SessionEnd"):

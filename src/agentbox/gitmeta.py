@@ -35,6 +35,19 @@ def branch(cwd) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def describe(cwd) -> tuple[str | None, str | None, str | None]:
+    """(repo root, HEAD commit, branch) with ONE git process: process start-up is the slow part on Windows."""
+    try:
+        r = _git(cwd, "rev-parse", "--show-toplevel", "HEAD", "--abbrev-ref", "HEAD", timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, None, None
+    lines = r.stdout.splitlines()
+    if r.returncode == 0 and len(lines) >= 3:
+        return lines[0].strip() or None, lines[1].strip() or None, lines[2].strip() or None
+    root = repo_root(cwd)          # e.g. a repo without commits yet: HEAD does not resolve
+    return root, None, None
+
+
 def is_dirty(cwd) -> bool | None:
     try:
         r = _git(cwd, "status", "--porcelain", timeout=3)

@@ -478,7 +478,7 @@ def test_doctor_runs_the_installed_hook(tmp_path, monkeypatch, capsys):
     assert cli_main(["install-hooks", "--project", str(proj), "--command", f'"{sys.executable}" "{shim}"']) == 0
     assert cli_main(["doctor", "--project", str(proj)]) == 0
     out = capsys.readouterr().out
-    assert "Hook command runs and records" in out and "[FAIL]" not in out
+    assert "Hook command runs and records" in out and "per tool call" in out and "[FAIL]" not in out
 
 
 def test_subagent_calls_are_tagged(repo, tmp_path):
@@ -504,3 +504,14 @@ def test_hook_shim_exits_0_when_package_missing(tmp_path):
     r = subprocess.run([sys.executable, "-I", "-S", str(lone / "hook.py")], input='{"session_id":"a"}', text=True,
                        capture_output=True, env=env, cwd=str(tmp_path))
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
+
+
+def test_describe_one_git_call(repo, tmp_path):
+    root, head, branch = gitmeta.describe(repo)
+    assert root and Path(root).resolve() == Path(repo).resolve() and head == gitmeta.head(repo) and branch
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    subprocess.run(["git", "-C", str(empty), "init", "-q"], check=True)
+    r2, h2, _ = gitmeta.describe(empty)          # no commits yet
+    assert r2 and h2 is None
+    assert gitmeta.describe(tmp_path / "not-a-repo-dir-that-does-not-exist") == (None, None, None)

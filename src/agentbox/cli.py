@@ -82,23 +82,30 @@ def cmd_doctor(a):
     path = hooks.settings_path(a.project, a.user)
     try:
         st = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        evs = hooks.installed_events(st)
+        evs = [e for e in hooks.installed_events(st) if e in hooks.EVENTS]
         missing = [e for e in hooks.EVENTS if e not in evs]
         if not evs:
             line(None, f"No AgentBox hooks in {path}", "Run: agentbox install-hooks" + (" --user" if a.user else f" --project {a.project or '.'}"))
         else:
-            line(not missing or None, f"Hooks installed in {path} for {len(evs)} events",
+            line(not missing or None, f"Hooks installed in {path} for {len(evs)} of {len(hooks.EVENTS)} events",
                  f"missing: {', '.join(missing)} (re-run install-hooks)" if missing else "")
             cmd = next(hh["command"] for g in st["hooks"][evs[0]] for hh in g["hooks"] if hooks.is_ours(hh.get("command", "")))
+            repo = str(Path(a.project or ".").resolve())
             with tempfile.TemporaryDirectory() as td:
-                t = time.perf_counter()
-                r = subprocess.run(cmd, shell=True, input='{"session_id":"doctor","hook_event_name":"Doctor","cwd":"."}',
-                                   text=True, capture_output=True, timeout=20, env={**os.environ, "AGENTBOX_HOME": td})
-                ms = (time.perf_counter() - t) * 1000
+                env = {**os.environ, "AGENTBOX_HOME": td}
+
+                def fire(event):
+                    payload = json.dumps({"session_id": "doctor", "hook_event_name": event, "cwd": repo,
+                                          "tool_name": "Read", "tool_input": {"file_path": "x"}})
+                    t = time.perf_counter()
+                    r = subprocess.run(cmd, shell=True, input=payload, text=True, capture_output=True, timeout=20, env=env)
+                    return r, (time.perf_counter() - t) * 1000
+                r1, first = fire("SessionStart")
+                later = sorted(fire("PostToolUse")[1] for _ in range(3))[1]
                 stored = (Path(td) / "agentbox.db").exists()
-            line(r.returncode == 0 and stored and not r.stdout,
-                 f"Hook command runs and records ({ms:.0f} ms)",
-                 "" if stored else f"the command did not write a record: {cmd}\n       {r.stderr.strip()[:200]}")
+            line(r1.returncode == 0 and stored and not r1.stdout,
+                 f"Hook command runs and records: {later:.0f} ms per tool call, {first:.0f} ms for a session's first event (reads git)",
+                 "" if stored else f"the command did not write a record: {cmd}\n       {r1.stderr.strip()[:200]}")
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         line(False, f"Could not read {path}", str(e))
     root = os.environ.get("AGENTBOX_PR_AUDIT")
