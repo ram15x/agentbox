@@ -44,3 +44,4 @@
 - Added `agentbox check --repo --base --ask` (audit without a recorded session).
 - Real LLM run must happen on the owner's machine (container cannot reach Groq/Gemini).
 - E2E run with real judge: 4/4 requirement verdicts correct; pr-audit's aggregate said 'done' with one requirement missing -> reported to the PR Intent Audit work.
+- (g) Full pipeline on Windows: live session recorded by AgentBox collector -> provenance 13/13 -> HTML report. CI workflow added from examples/ci.yml by owner. First slice complete.

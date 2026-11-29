@@ -12,11 +12,11 @@ Everything stays on your machine: SQLite in `~/.agentbox`, no network, standard 
 |---|---|---|
 | Hook payload fields are read correctly | 2 real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, but n=2 |
 | Provenance is accurate | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote; real-world accuracy **not measured** |
-| Provenance works on real payloads | the 2 real sessions replay to 11/11 lines attributed correctly | plumbing check, not an accuracy rate |
+| Provenance works on real payloads | 2 captured sessions replay to 11/11 lines; 1 session recorded live by AgentBox's own collector on Windows: 13/13 lines | plumbing check, not an accuracy rate |
 | Intent audit integration works | 1 real run with a real LLM judge: 4/4 requirement verdicts correct, incl. a planted missing one | n=1 |
 | Collector never breaks the agent | tests: bad input and an unwritable store both exit 0 with no output, via `python -m agentbox hook` and `tools/hook.py` | tested |
 
-Not tested yet: concurrent hook writers from parallel tool calls, a full session recorded by AgentBox's own collector on Windows, subagents.
+Not tested yet: concurrent hook writers from parallel tool calls at volume, interactive (non `-p`) sessions, subagents.
 
 ## Quick start (use a scratch repo, not a real one)
 ```

@@ -30,3 +30,6 @@ Method v1 (`provenance.py`, kept as the baseline): attribute each added line to 
 - "Add truncate_words": done (correct) / "Add a test for it": done (correct)
 - "Add a README section" (planted, never done): missing (correct)
 - Overall `PR verdict: done` despite one missing requirement. That aggregate comes from pr-intent-audit, not AgentBox; flagged there. n=1 run: shows the integration works, not accuracy.
+
+### First session recorded by AgentBox's own collector (2026-11-29, Windows, Claude Code 2.1.332, `claude -p`)
+Session f84c1bb6: 16 events, tools Bash 1 / Edit 2 / Glob 1 / Read 2. Net diff 13 added non-blank lines (slug.py 8, test_slug.py 5); provenance v2 attributed 13/13 to turn 1 Edit calls, which matches the session. Collector ran as a Windows hook with no errors and no agent disruption. Still n=1 for the full pipeline.
