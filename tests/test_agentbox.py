@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -118,7 +119,7 @@ def test_secrets_never_stored(repo, tmp_path):
 
 
 def test_hook_fail_open_and_silent(tmp_path):
-    env = {"AGENTBOX_HOME": str(tmp_path / "x"), "PATH": "/usr/bin:/bin"}
+    env = {**os.environ, "AGENTBOX_HOME": str(tmp_path / "x")}
     src = str(Path(__file__).resolve().parents[1] / "src")
     for stdin in ("not json", "", "[1,2]", '{"session_id": "a"}'):
         r = subprocess.run([sys.executable, "-m", "agentbox", "hook"], input=stdin, text=True,
@@ -131,7 +132,7 @@ def test_unwritable_home_still_exit0(tmp_path):
     blocker.write_text("x")
     src = str(Path(__file__).resolve().parents[1] / "src")
     r = subprocess.run([sys.executable, "-m", "agentbox", "hook"], input='{"session_id":"a"}', text=True,
-                       capture_output=True, env={"AGENTBOX_HOME": str(blocker / "sub"), "PATH": "/usr/bin:/bin", "PYTHONPATH": src})
+                       capture_output=True, env={**os.environ, "AGENTBOX_HOME": str(blocker / "sub"), "PYTHONPATH": src})
     assert r.returncode == 0 and r.stderr == ""
 
 
@@ -309,7 +310,7 @@ def test_hook_shim_records_silently(tmp_path):
     home = tmp_path / "h"
     r = subprocess.run([sys.executable, str(root / "tools" / "hook.py")],
                        input='{"session_id":"shim","hook_event_name":"UserPromptSubmit","cwd":"/nonexistent","prompt":"hi"}',
-                       text=True, capture_output=True, env={"AGENTBOX_HOME": str(home), "PATH": "/usr/bin:/bin"})
+                       text=True, capture_output=True, env={**os.environ, "AGENTBOX_HOME": str(home)})
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
     assert connect(home).execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
 
