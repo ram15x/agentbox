@@ -1,0 +1,23 @@
+[project]
+name = "agentbox"
+version = "0.1.0"
+description = "Local-first flight recorder and auditor for coding-agent sessions (Claude Code hooks)."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+agentbox = "agentbox.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
