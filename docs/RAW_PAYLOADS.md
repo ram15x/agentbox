@@ -25,3 +25,10 @@ Seen: SessionStart, UserPromptSubmit, PreToolUse x2, PostToolUse x1, PostToolUse
 - SessionEnd has `reason` ("other" in -p mode). Stop has last_assistant_message, background_tasks, session_crons.
 - SURPRISE: the agent wrote slug.py and test_slug.py with ONE Bash heredoc (`cat > slug.py <<'EOF'`), no Edit/Write tool. That call ended as PostToolUseFailure because a deliberate `ls does-not-exist` in the same command exited 2, although the files were written. Edit-only provenance would have attributed 0%.
 - Still unknown: Edit / Write / MultiEdit tool_response shape (not exercised), parallel tool call interleaving, SessionEnd on window close, hook overhead including Python start-up (the 0.79 ms figure is in-script time only).
+
+## Capture 2 (Edit / Write / parallel Read, same day)
+- Edit tool_response: filePath, oldString, newString, originalFile, structuredPatch, userModified, replaceAll. `structuredPatch` = [{oldStart, oldLines, newStart, newLines, lines:[' ctx','-old','+new']}]. Exact hunks, so new_string context lines no longer inflate attribution.
+- Write tool_response: type ("create"), filePath, content, structuredPatch ([] for create), originalFile (None for create), userModified.
+- Read tool_response: type, file{filePath, content, numLines, startLine, totalLines}. Read events are large; redaction/size cap matters.
+- Hook in-script time median ~0.7 ms (capture script only; Python start-up not included).
+- Replay of both real sessions through provenance (`tools/validate_capture.py`): 11/11 added lines attributed, and each matches what the sessions did (Bash heredoc in turn 1, Edit overrode one line in turn 2, Write created notes.txt). n=2 sessions, tiny repo: this proves the plumbing, NOT an accuracy rate.

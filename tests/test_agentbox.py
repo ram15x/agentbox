@@ -191,3 +191,19 @@ def test_bash_heredoc_counts_even_when_command_fails(repo, tmp_path):
     prov = provenance.attribute(gitmeta.net_diff(str(repo), gitmeta.head(repo)), inserts)
     got = {x.text: x for x in prov.lines}
     assert got["def h():"].tool == "Bash" and got["def h():"].turn == 1
+
+
+def test_structured_patch_excludes_context_lines(repo, tmp_path):
+    """Real Edit payload shape: new_string may contain unchanged lines; structuredPatch '+' lines are the truth."""
+    home = tmp_path / "h"
+    sid = "s-sp"
+    ev(home, sid, "SessionStart", repo)
+    ev(home, sid, "UserPromptSubmit", repo, prompt="p")
+    (repo / "app.py").write_text("def f():\n    return 2\n")
+    ev(home, sid, "PostToolUse", repo, tool_name="Edit", tool_use_id="te",
+       tool_input={"file_path": str(repo / "app.py"), "old_string": "    return 1", "new_string": "def f():\n    return 2"},
+       tool_response={"structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 2,
+                                           "lines": [" def f():", "-    return 1", "+    return 2"]}]})
+    con = connect(home)
+    turns, inserts = provenance.turns_and_inserts(provenance.load_events(con, sid), str(repo))
+    assert inserts[0].lines == {"return 2"}

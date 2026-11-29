@@ -26,3 +26,7 @@
 - Provenance now treats Bash commands (success OR failure) as insert sources by line match against the command text, because agents write files with heredocs. Lower confidence than Edit/Write; shown as tool=Bash.
 - Field names `prompt`, `tool_use_id`, `prompt_id` confirmed. Next: capture 2 forcing Edit/Write/MultiEdit to learn their tool_response shapes.
 - Transcript (`transcript_path`) is a possible completeness cross-check; not used yet.
+
+## 2026-11-29 (d) After capture 2
+- Provenance uses structuredPatch '+' lines for Edit/Write when present; falls back to tool_input text.
+- Validation so far: n=2 sessions, 11 lines, 100% attributed. Not evidence of accuracy. Next: planted-edit benchmark with known answers (repeated identical lines, reverted edits, formatter changes, shell sed edits).
