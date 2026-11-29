@@ -76,7 +76,7 @@ def cmd_doctor(a):
         n = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         s = con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
         last = con.execute("SELECT MAX(ts) FROM events").fetchone()[0]
-        line(True, f"Store {db_path(h)}", f"{s} sessions, {n} events, last event {_fmt(last)}")
+        line(True, f"Store {db_path(h)}", f"{s} session{'' if s == 1 else 's'}, {n} event{'' if n == 1 else 's'}, last event {_fmt(last)}")
     except (OSError, sqlite3.Error) as e:
         line(False, f"Store {db_path(h)} is not usable", str(e))
     path = hooks.settings_path(a.project, a.user)

@@ -51,7 +51,7 @@ Intent audit setup: set `AGENTBOX_PR_AUDIT` to a pr-intent-audit checkout and `A
 | The collector never breaks the agent | bad input, unwritable store, import failure: exit 0, no output | tested in CI |
 | Works on Windows and Linux | CI on both, Python 3.10 and 3.12; one live Windows session recorded end to end | real, small n |
 
-Hook overhead (Linux container, Python 3.13): 38 ms median per tool call (Python start-up alone is 17 ms), 80 ms for the end-of-turn hook that takes the snapshot. `agentbox doctor` measures it on your machine.
+Hook overhead per tool call: **144 ms on Windows** (owner's laptop, Python 3.12, measured by `agentbox doctor`, including the shell it starts from), **38 ms on Linux** (container, Python 3.13; Python start-up alone is 17 ms). A session's first event also reads git: 251 ms on Windows. Most of the Windows cost is starting Python itself. `agentbox doctor` measures it on your machine.
 
 ## How provenance works
 **v2** (`src/agentbox/replay.py`, used everywhere): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`) and Bash heredoc (`cat > f`, `cat >> f`) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the file as it was when the agent stopped. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
