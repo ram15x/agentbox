@@ -1,0 +1,119 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/capture_payload.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python \"C:/Users/ramna/OneDrive/Desktop/Projects/agentbox/tools/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
