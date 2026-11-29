@@ -233,6 +233,10 @@ def main():
     ap.add_argument("--claude", help="path to the claude executable (default: found on PATH)")
     a = ap.parse_args()
     out = Path(a.out).resolve()
+    if out.exists() and any(out.iterdir()) and not a.only:
+        prev = out.with_name(out.name + "-" + time.strftime("%Y%m%d-%H%M%S"))
+        out.rename(prev)    # keep the previous run's results for comparison; start clean
+        print(f"Previous run moved to {prev}")
     store = out / "store"
     store.mkdir(parents=True, exist_ok=True)
     claude = str(Path(a.claude).resolve()) if a.claude else find_claude()

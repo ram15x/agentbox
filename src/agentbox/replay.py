@@ -97,7 +97,24 @@ def apply_text(st: list, new_texts: list[str], owner) -> list:
     return out
 
 
-def replay(events, repo: str, base: str, root: str | None = None):
+def apply_state(files: dict, state: dict, owner, base_of) -> None:
+    """Bring the replayed files to a recorded repo state. Lines that differ get `owner`
+    (a tool call, or None for changes made outside the agent before a prompt)."""
+    changed = state.get("files") or {}
+    skipped = set(state.get("skipped") or [])
+    for path in set(files) | set(changed):
+        if path in skipped:
+            continue
+        target = changed[path].split("\n") if path in changed else [t for t, _ in base_of(path)]
+        if path in changed and target and target[-1] == "":
+            target = target[:-1]
+        cur = files.get(path)
+        if cur is None:
+            cur = base_of(path)
+        files[path] = apply_text(cur, target, owner)
+
+
+def replay(events, repo: str, base: str, root: str | None = None, states: dict | None = None):
     """Returns {rel_path: [[text, owner], ...]} where owner = (event_id, turn, tool) or None."""
     root = root or repo
     files: dict[str, list] = {}
@@ -108,13 +125,23 @@ def replay(events, repo: str, base: str, root: str | None = None):
             files[rel] = [[t, None] for t in _base_lines(repo, base, rel)]
         return files[rel]
 
+    states = states or {}
+
+    def base_of(rel):
+        return [[t, None] for t in _base_lines(repo, base, rel)]
+
     for e in events:
         p = e["p"]
         ev = e["event"]
         if ev == "UserPromptSubmit":
+            if e["id"] in states:   # edits made outside the agent since the last recorded state
+                apply_state(files, states[e["id"]], None, base_of)
             turn += 1
             continue
         owner = (e["id"], turn, e.get("tool_name"))
+        if e["id"] in states and ev in ("PostToolUse", "PostToolUseFailure"):
+            apply_state(files, states[e["id"]], owner, base_of)
+            continue
         ti = p.get("tool_input") or {}
         tr = p.get("tool_response") if isinstance(p.get("tool_response"), dict) else {}
         if ev == "PostToolUse" and e.get("tool_name") in EDIT_TOOLS and e["tool_name"] in ("Edit", "Write"):
@@ -149,9 +176,9 @@ def replay(events, repo: str, base: str, root: str | None = None):
 
 
 def attribute_replay(repo: str, base: str, events, diff_text: str, root: str | None = None,
-                     finals: dict | None = None) -> Provenance:
+                     finals: dict | None = None, states: dict | None = None) -> Provenance:
     """finals: path -> file text at the moment to explain (a snapshot); default: read the working tree."""
-    files = replay(events, repo, base, root)
+    files = replay(events, repo, base, root, states)
     prov = Provenance()
     for fd in diffparse.parse(diff_text):
         if finals is not None and fd.path in finals:

@@ -519,16 +519,50 @@ def test_describe_one_git_call(repo, tmp_path):
 
 def test_realbench_harness_scores_known_outcomes(tmp_path):
     """The real-session benchmark, driven by a stand-in for `claude -p`: its own ground truth must
-    score Edit lines correct, outside edits as not the agent's, and sed edits as missed."""
+    score Edit lines correct, outside edits as not the agent's, and Bash-made edits (sed, scripts) correct."""
     root = Path(__file__).resolve().parents[1]
     out = tmp_path / "rb"
     r = subprocess.run([sys.executable, str(root / "bench" / "realbench" / "run.py"), "--out", str(out),
                         "--claude", str(root / "bench" / "realbench" / "fake_claude.py"),
-                        "--only", "add_method", "sed_edit", "human_between"],
+                        "--only", "add_method", "sed_edit", "human_between", "docstrings"],
                        capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "AGENTBOX_HOME"})
     assert r.returncode == 0, r.stderr[-800:]
     res = json.loads((out / "results.json").read_text(encoding="utf-8"))
     bt = res["by_tool"]
     assert bt["Edit"].get("correct", 0) > 0 and not bt["Edit"].get("wrong_call") and not bt["Edit"].get("missed")
-    assert bt["Bash"].get("missed", 0) == 2            # sed: AgentBox cannot see inside, and must not pretend to
+    assert bt["Bash"].get("correct", 0) >= 3 and not bt["Bash"].get("missed")   # sed and a python script, via state snapshots
     assert bt["outside agent"].get("correct", 0) >= 2  # the person's edits between prompts
+
+
+def test_bash_script_edit_attributed_and_outside_edit_not(repo, tmp_path, monkeypatch):
+    """Real sessions edit files with `python - <<EOF` scripts or sed: the payload has no file text.
+    The collector records the repo state after such calls; an edit made before a prompt stays outside."""
+    from agentbox import views
+    home = tmp_path / "h"
+    rec = lambda **p: collector.record({"session_id": "st", "cwd": str(repo), **p}, home=home)
+    rec(hook_event_name="SessionStart")
+    rec(hook_event_name="UserPromptSubmit", prompt="one")
+    (repo / "app.py").write_text("def f():\n    return 1\n\n\ndef by_script():\n    return 5\n")
+    rec(hook_event_name="PostToolUse", tool_name="Bash", tool_use_id="b1",
+        tool_input={"command": "python - <<'EOF'\nopen('app.py','a').write(...)\nEOF"}, tool_response={"stdout": ""})
+    rec(hook_event_name="Stop")
+    (repo / "app.py").write_text((repo / "app.py").read_text() + "# a person added this\n")
+    rec(hook_event_name="UserPromptSubmit", prompt="two")
+    (repo / "app.py").write_text((repo / "app.py").read_text() + "x = 'sed made this'\n")
+    rec(hook_event_name="PostToolUse", tool_name="Bash", tool_use_id="b2", tool_input={"command": "sed -i '$a x' app.py"})
+    rec(hook_event_name="Stop")
+    v = views.load_session(connect(home), "st")
+    who = {x.text: (x.turn, x.tool) for x in v["prov"].lines}
+    assert who["def by_script():"] == (1, "Bash") and who["    return 5"] == (1, "Bash")
+    assert who["# a person added this"] == (None, None)
+    assert who["x = 'sed made this'"] == (2, "Bash")
+
+
+def test_state_snapshots_can_be_disabled(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTBOX_STATE_SNAPSHOTS", "0")
+    home = tmp_path / "h"
+    collector.record({"session_id": "o", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home)
+    (repo / "app.py").write_text("changed\n")
+    collector.record({"session_id": "o", "hook_event_name": "PostToolUse", "cwd": str(repo), "tool_name": "Bash",
+                      "tool_input": {"command": "x"}}, home=home)
+    assert connect(home).execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 0

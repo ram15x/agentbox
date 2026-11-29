@@ -56,6 +56,11 @@ if "sed" in prompt:
     new = inv.replace("def restock(self, sku, n):\n        self.items[sku].qty += n", "def restock(self, sku, amount):\n        self.items[sku].qty += amount")
     (cwd / "inventory.py").write_text(new)
     tool("Bash", {"command": "sed -i 's/n)/amount)/' inventory.py"}, {"stdout": ""})
+elif "docstring" in prompt:
+    # like real sessions: edit through a Python script run by Bash (no heredoc of the file itself)
+    new = inv.replace("    def remove(self, sku):\n", "    def remove(self, sku):\n        \"\"\"Remove an item.\"\"\"\n")
+    (cwd / "inventory.py").write_text(new)
+    tool("Bash", {"command": "python - <<'EOF'\ns=open('inventory.py').read()\n# insert docstrings\nopen('inventory.py','w').write(s)\nEOF"}, {"stdout": ""})
 elif "heredoc" in prompt:
     body = "import csv\n\n\ndef load_csv(path):\n    with open(path) as f:\n        return list(csv.reader(f))\n"
     (cwd / "csv_io.py").write_text(body)

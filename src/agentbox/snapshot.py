@@ -16,22 +16,26 @@ def take(repo: str, base: str) -> bytes | None:
         diff = gitmeta.net_diff(repo, base)
     except (ValueError, OSError):
         return None
-    files, total = {}, len(diff)
+    files, skipped, total = {}, [], len(diff)
     for fd in diffparse.parse(diff):
         f = Path(repo) / fd.path
         try:
-            if fd.is_deleted or not f.is_file() or f.stat().st_size > MAX_FILE:
+            if fd.is_deleted or not f.is_file():
+                continue
+            if f.stat().st_size > MAX_FILE:
+                skipped.append(fd.path)
                 continue
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         if total + len(text) > MAX_TOTAL:
-            break
+            skipped.append(fd.path)
+            continue
         files[fd.path] = text
         total += len(text)
     if len(diff) > MAX_TOTAL:
         return None
-    return zlib.compress(json.dumps({"diff": diff, "files": files}).encode("utf-8"), 6)
+    return zlib.compress(json.dumps({"diff": diff, "files": files, "skipped": skipped}).encode("utf-8"), 6)
 
 
 def load(blob: bytes) -> dict:

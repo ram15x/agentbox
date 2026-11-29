@@ -34,7 +34,10 @@ CREATE TABLE IF NOT EXISTS snapshots(
   session_id TEXT NOT NULL,
   ts REAL NOT NULL,
   base TEXT,
-  data BLOB NOT NULL
+  data BLOB NOT NULL,
+  event_id INTEGER,
+  kind TEXT,
+  digest TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_snap_session ON snapshots(session_id, id);
 CREATE TABLE IF NOT EXISTS audits(
@@ -59,7 +62,7 @@ def db_path(home: Path | None = None) -> Path:
     return (home or home_dir()) / "agentbox.db"
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection:
@@ -78,6 +81,10 @@ def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection
                 for stmt in SCHEMA.split(";"):
                     if stmt.strip():
                         con.execute(stmt)
+                cols = {r[1] for r in con.execute("PRAGMA table_info(snapshots)")}
+                for col, typ in (("event_id", "INTEGER"), ("kind", "TEXT"), ("digest", "TEXT")):
+                    if col not in cols:   # upgrading a v2 store
+                        con.execute(f"ALTER TABLE snapshots ADD COLUMN {col} {typ}")
                 con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             con.execute("COMMIT")
         except BaseException:

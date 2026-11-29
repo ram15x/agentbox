@@ -29,7 +29,7 @@ def session_rows(con) -> list[dict]:
                 prompt = str(json.loads(first["raw"]).get("prompt") or "")
             except ValueError:
                 pass
-        snap = con.execute("SELECT ts FROM snapshots WHERE session_id=? ORDER BY id DESC LIMIT 1", (s["session_id"],)).fetchone()
+        snap = con.execute("SELECT ts FROM snapshots WHERE session_id=? AND (kind='stop' OR kind IS NULL) ORDER BY id DESC LIMIT 1", (s["session_id"],)).fetchone()
         audit = con.execute("SELECT result FROM audits WHERE session_id=? AND ok=1 ORDER BY id DESC LIMIT 1",
                             (s["session_id"],)).fetchone()
         req = None
@@ -56,7 +56,8 @@ def load_session(con, sid: str, base: str | None = None, live: bool = False) -> 
     b = base or s.get("head_start")
     diff, finals, source = "", None, None
     snap = None if (live or base) else con.execute(
-        "SELECT ts, base, data FROM snapshots WHERE session_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        "SELECT ts, base, data FROM snapshots WHERE session_id=? AND (kind='stop' OR kind IS NULL) ORDER BY id DESC LIMIT 1",
+        (sid,)).fetchone()
     last_event = events[-1]["ts"] if events else None
     if snap and snap["base"] == b:
         data = load_snapshot(snap["data"])
@@ -66,7 +67,13 @@ def load_session(con, sid: str, base: str | None = None, live: bool = False) -> 
     elif repo and b:
         diff = gitmeta.net_diff(repo, b)
         source = {"kind": "working_tree", "ts": time.time()}
-    prov = replay.attribute_replay(repo, b, events, diff, repo, finals) if (repo and b) else provenance.Provenance()
+    states = {}
+    if repo and b:
+        for r in con.execute("SELECT event_id, base, data FROM snapshots WHERE session_id=? AND event_id IS NOT NULL"
+                             " AND kind IN ('tool','prompt')", (sid,)):
+            if r["base"] == b:
+                states[r["event_id"]] = load_snapshot(r["data"])
+    prov = replay.attribute_replay(repo, b, events, diff, repo, finals, states) if (repo and b) else provenance.Provenance()
     return {"session": s, "events": events, "turns": turns, "diff": diff, "prov": prov, "base": b,
             "source": source, "last_event": last_event}
 
