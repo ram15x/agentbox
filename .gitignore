@@ -1,5 +1,7 @@
-__pycache__/
-*.pyc
-.pytest_cache/
 *.egg-info/
 *.html
+*.pyc
+.pytest_cache/
+.venv/
+__pycache__/
+captures/

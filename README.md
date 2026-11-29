@@ -33,7 +33,8 @@ Known limits: identical lines inserted by several calls resolve to the latest; e
 Best-effort secret redaction runs before storage (API keys, tokens, private keys, `*_KEY=` assignments). It is a regex filter, **not a guarantee**. The collector never touches the network and always exits 0 so it cannot break your agent.
 
 ## Prior art
-See `docs/PRIOR_ART.md`. This is not a new category; the angle is local-first, line-level provenance plus intent audit, with measured honesty about attribution rate.
+See `docs/PRIOR_ART.md` (searched 2026-11-29 in an earlier session of this project): recording Claude Code sessions is crowded (Panopticon, Gryph, Aftcast and others). The only plausible edge is hunk-level provenance verified on planted edits with known answers, plus per-requirement verdicts from PR Intent Audit. Neither is proven yet.
+Day-1 capture tooling (`tools/`, `docs/RAW_PAYLOADS.md`) is still the first gate: real payloads have not been captured, so field names here are unverified. Also untested: concurrent hook writers (parallel tool calls), and Windows hook execution.
 
 ## Not built yet
 Experiment mode (which prompt/model change caused a regression; needs repeated runs and statistics), replay, multi-agent/subagent views, a real evaluation of attribution accuracy on planted edits.
