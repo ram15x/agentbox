@@ -108,6 +108,16 @@ def test_sell_reduces_qty():
 }
 
 
+def human_edit_oss(repo: Path):
+    """A person edits the signer module between prompts."""
+    f = repo / "src" / "itsdangerous" / "signer.py"
+    s = f.read_text(encoding="utf-8")
+    f.write_text(
+        s.replace("class Signer:", "# NOTE(owner): keep Signer backwards compatible\nclass Signer:", 1),
+        encoding="utf-8",
+    )
+
+
 def human_edit(repo: Path):
     """A person edits two lines between prompts (outside any agent tool)."""
     f = repo / "inventory.py"
@@ -215,6 +225,60 @@ SCENARIOS = [
 ]
 
 
+# A real open-source codebase (pallets/itsdangerous 2.2.0, BSD-3-Clause), cloned at a pinned tag, and
+# scenarios that push on what the practice repo cannot: parallel tool calls, subagents, long sessions,
+# script-driven edits across many files.
+OSS_SOURCE = ("https://github.com/pallets/itsdangerous", "2.2.0")
+OSS_SCENARIOS = [
+    (
+        "oss_parallel_edits",
+        [
+            "Make these four independent changes at once, in parallel, each with its own edit: "
+            "(1) in src/itsdangerous/encoding.py give int_to_bytes a one-line docstring; "
+            "(2) in src/itsdangerous/encoding.py give bytes_to_int a one-line docstring; "
+            "(3) in src/itsdangerous/timed.py give get_timestamp a one-line docstring; "
+            "(4) in src/itsdangerous/signer.py give Signer.validate a one-line docstring if it lacks one, "
+            "otherwise add an example line to its docstring."
+        ],
+    ),
+    (
+        "oss_subagent",
+        [
+            "Use a subagent (the Task tool) to add a function `is_url_safe(s: str) -> bool` to "
+            "src/itsdangerous/encoding.py that returns True when s contains only URL-safe base64 characters. "
+            "After the subagent is done, add tests for it yourself in tests/test_itsdangerous/test_encoding.py."
+        ],
+    ),
+    (
+        "oss_feature",
+        [
+            "Add an optional `leeway: int = 0` keyword argument to "
+            "TimestampSigner.unsign in src/itsdangerous/timed.py that tolerates that many seconds of clock skew when "
+            "checking max_age. Keep the overloads consistent, and add tests in tests/test_itsdangerous/test_timed.py."
+        ],
+    ),
+    (
+        "oss_script_edit",
+        [
+            "Write and run a small Python script (through the shell, not your edit tool) that adds the line "
+            "`# Part of itsdangerous, used in the AgentBox benchmark.` as the second line of every .py file "
+            "under src/itsdangerous/. Then delete the script."
+        ],
+    ),
+    (
+        "oss_long_session",
+        [
+            "Read src/itsdangerous/signer.py and explain in one paragraph how key derivation works.",
+            "Add a `__repr__` to the Signer class that shows the salt, key_derivation and digest method "
+            "(never the secret key).",
+            human_edit_oss,
+            "Add a test for that __repr__ that checks the secret key does not appear in it.",
+            "Finally, update CHANGES.rst with a short entry for the __repr__ under an Unreleased section.",
+        ],
+    ),
+]
+
+
 def find_claude() -> str:
     c = shutil.which("claude")
     if c:
@@ -234,13 +298,22 @@ def git(repo, *a):
     )
 
 
-def make_repo(repo: Path):
+def make_repo(repo: Path, source=None):
     py = sys.executable
     hook_ab = f'"{py}" "{(ROOT / "tools" / "hook.py").as_posix()}"'
     hook_truth = f'"{py}" "{(HERE / "truth_hook.py").as_posix()}"'
-    repo.mkdir(parents=True)
-    for name, text in TEMPLATE.items():
-        (repo / name).write_text(text, encoding="utf-8")
+    if source:
+        url, tag = source
+        subprocess.run(
+            ["git", "clone", "-q", "--depth", "1", "--branch", tag, url, str(repo)], check=True, capture_output=True
+        )
+        shutil.rmtree(repo / ".git", onerror=_force_remove)
+        with open(repo / ".gitignore", "a", encoding="utf-8") as f:
+            f.write("\n__pycache__/\n.pytest_cache/\n.git-truth/\n*.pyc\n")
+    else:
+        repo.mkdir(parents=True)
+        for name, text in TEMPLATE.items():
+            (repo / name).write_text(text, encoding="utf-8")
     events = [
         "SessionStart",
         "SessionEnd",
@@ -296,11 +369,16 @@ def make_repo(repo: Path):
     )
 
 
-def run_scenario(name, steps, out: Path, claude: str, timeout: int, store: Path):
+def _force_remove(func, path, _exc):
+    os.chmod(path, 0o700)  # git marks pack files read-only on Windows
+    func(path)
+
+
+def run_scenario(name, steps, out: Path, claude: str, timeout: int, store: Path, source=None):
     repo = out / "repos" / name
     if repo.exists():
-        shutil.rmtree(repo)
-    make_repo(repo)
+        shutil.rmtree(repo, onerror=_force_remove)
+    make_repo(repo, source)
     env = {**os.environ, "AGENTBOX_HOME": str(store)}
     log = []
     first = True
@@ -344,6 +422,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT.parent / "agentbox-realbench"))
     ap.add_argument("--only", nargs="*")
+    ap.add_argument(
+        "--suite",
+        choices=["practice", "oss", "all"],
+        default="practice",
+        help="practice repo scenarios, a real open-source codebase (needs network for git clone), or both",
+    )
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--claude", help="path to the claude executable (default: found on PATH)")
     a = ap.parse_args()
@@ -355,12 +439,15 @@ def main():
     store = out / "store"
     store.mkdir(parents=True, exist_ok=True)
     claude = str(Path(a.claude).resolve()) if a.claude else find_claude()
-    todo = [s for s in SCENARIOS if not a.only or s[0] in a.only]
+    suite = ([(n, st, None) for n, st in SCENARIOS] if a.suite in ("practice", "all") else []) + (
+        [(n, st, OSS_SOURCE) for n, st in OSS_SCENARIOS] if a.suite in ("oss", "all") else []
+    )
+    todo = [s for s in suite if not a.only or s[0] in a.only]
     print(f"Running {len(todo)} scenarios with {claude}\nOutput: {out}\n")
-    for i, (name, steps) in enumerate(todo, 1):
+    for i, (name, steps, source) in enumerate(todo, 1):
         t = time.time()
         print(f"[{i}/{len(todo)}] {name} ...", end=" ", flush=True)
-        log = run_scenario(name, steps, out, claude, a.timeout, store)
+        log = run_scenario(name, steps, out, claude, a.timeout, store, source)
         bad = [x for x in log if "exit" in x and x["exit"] != 0]
         print(f"{time.time() - t:.0f} s" + (f"  (problem: {bad[0]['exit']})" if bad else ""))
     print("\nScoring ...\n")
