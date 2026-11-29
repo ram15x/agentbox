@@ -69,6 +69,7 @@ def main(
     repos_root=None,
     clean=False,
     live=False,
+    agent="claude",
 ):
     tmp = Path(repos_root) if repos_root else Path(tempfile.mkdtemp(prefix="agentbox-demo-"))
     repo = tmp / repo_name
@@ -99,6 +100,7 @@ def main(
             {"session_id": sid, "hook_event_name": name, "cwd": str(repo), "transcript_path": str(transcript), **kw},
             home=home,
             now=t[0],
+            agent=agent,
         )
 
     def say(text):
@@ -318,21 +320,50 @@ def fleet(store: str, n: int = 6):
     """Fill a store with several demo sessions spread over the past week (for the dashboard)."""
     now = time.time()
     plan = [
-        (6.2, "slugkit", "Make slugify handle accented letters by transliterating them to ASCII.", True, False),
+        (
+            6.2,
+            "slugkit",
+            "Make slugify handle accented letters by transliterating them to ASCII.",
+            True,
+            False,
+            "claude",
+        ),
         (
             4.9,
             "billing-api",
             "Add an idempotency key to the refund endpoint and cover retries with tests.",
             False,
             False,
+            "codex",
         ),
-        (3.1, "slugkit", "Fix slugify so it trims spaces and never leaves a hyphen at either end.", True, False),
-        (1.6, "web-console", "Debounce the search box and show an empty state when nothing matches.", True, False),
-        (0.4, "billing-api", "Log the request id on every 5xx response and add a regression test.", False, False),
-        (0.0, "slugkit", "Add a slug_unique helper and document the slug rules in the README.", True, True),
+        (
+            3.1,
+            "slugkit",
+            "Fix slugify so it trims spaces and never leaves a hyphen at either end.",
+            True,
+            False,
+            "claude",
+        ),
+        (
+            1.6,
+            "web-console",
+            "Debounce the search box and show an empty state when nothing matches.",
+            True,
+            False,
+            "gemini",
+        ),
+        (
+            0.4,
+            "billing-api",
+            "Log the request id on every 5xx response and add a regression test.",
+            False,
+            False,
+            "cursor",
+        ),
+        (0.0, "slugkit", "Add a slug_unique helper and document the slug rules in the README.", True, True, "claude"),
     ]
     roots = Path(tempfile.mkdtemp(prefix="agentbox-fleet-"))
-    for i, (days, name, prompt, clean, live) in enumerate(plan[:n]):
+    for i, (days, name, prompt, clean, live, agent) in enumerate(plan[:n]):
         main(
             None,
             home=store,
@@ -344,6 +375,7 @@ def fleet(store: str, n: int = 6):
             repos_root=roots,
             clean=clean,
             live=live,
+            agent=agent,
         )
     print(f"filled {store} with {min(n, len(plan))} demo sessions")
 

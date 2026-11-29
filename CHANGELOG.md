@@ -1,0 +1,29 @@
+# Changelog
+
+All dates 2026-11-29. Each version was driven by something measured; the reason is in brackets.
+
+## 0.6.0
+- **Experiment mode** (`agentbox experiment run SPEC.json`): repeat a task per variant (model, flags, prompt wording, agent) in fresh clones, judge each run with a check command, compare with Wilson intervals, Fisher's exact test and permutation tests (verified equal to SciPy). Report page with strip plots and links to every run.
+- **Harder real benchmark**: an open-source suite on pallets/itsdangerous 2.2.0 (parallel edits, a subagent, a long session with a person's edit), a real-agent smoke test, and a real model-comparison experiment.
+
+## 0.5.0
+- **Why panel**: each tool call shows what the agent said right before it, read from the agent's transcript (redacted, cached because agents delete old transcripts).
+- **Time slider**: replay how the final change was built, call by call.
+- **Code quality**: tests split by area, ruff and mypy in CI, wheel built and installed in CI. [mypy found a crash in the diff parser on a `+++` line with no `---` line; fixed and tested]
+
+## 0.4.0
+- **Any agent**: adapters for Codex CLI, Gemini CLI and Cursor next to Claude Code; `install-hooks --agent`. [the owner asked why only Claude Code; all four now have hook systems]
+- **HTTP hooks** into `agentbox serve`: 3.1 ms per event instead of 38 ms (Linux). Guarded by a required custom header against cross-site injection.
+- `docs/ARCHITECTURE.md` with component, data-model and sequence diagrams.
+
+## 0.3.0
+- Edits made through Bash (`sed -i`, `python - <<EOF` scripts) are attributed by recording the repo state after every call that can change files invisibly, and before every prompt. [first real-session benchmark: 77% of lines; every miss was a Bash-made edit. After: 148/148]
+
+## 0.2.0
+- Local dashboard (`agentbox serve`), live while a session runs; static `export`.
+- End-of-session snapshots so old reports do not change when the repo does. [found while designing the dashboard]
+- No events lost when hooks fire in parallel. [measured: 3 of 80 lost before, 0 of 120 after]
+- `install-hooks` merges and backs up, `uninstall-hooks` restores exactly, `doctor`, `purge`, subagent tags. Fewer git processes on a session's first event. [Windows: 328 ms to 251 ms]
+
+## 0.1.0
+- Hook collector (silent, always exits 0), SQLite store, redaction, line provenance v1 and v2 (patch replay), planted-edit benchmark (900 simulated sessions), PR Intent Audit adapter, interactive HTML report.
