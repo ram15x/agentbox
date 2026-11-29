@@ -11,18 +11,11 @@ import os
 import sys
 import time
 
-# Tools whose effect on files is fully described by their own payload (patch) or that cannot write files.
-# Anything else (Bash, MCP tools, unknown tools) may change files invisibly, so the repo state is recorded.
-NO_STATE_TOOLS = {"Edit", "Write", "MultiEdit", "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch",
-                  "TodoWrite", "TodoRead", "Task", "Agent", "ExitPlanMode", "NotebookRead", "BashOutput", "ToolSearch"}
-
-
 def _wants_state(event: str, tool) -> bool:
     if os.environ.get("AGENTBOX_STATE_SNAPSHOTS", "1") == "0":
         return False
-    if event == "UserPromptSubmit":
-        return True
-    return event in ("PostToolUse", "PostToolUseFailure") and (tool or "") not in NO_STATE_TOOLS
+    from .agents import wants_state
+    return wants_state(event, tool)
 
 
 def _first(d: dict, *keys):
@@ -33,9 +26,11 @@ def _first(d: dict, *keys):
     return None
 
 
-def record(payload: dict, home=None, now: float | None = None, attempts: int = 6) -> None:
+def record(payload: dict, home=None, now: float | None = None, attempts: int = 6, agent: str | None = None) -> None:
     import sqlite3
     from . import gitmeta
+    from .agents import normalize
+    payload = normalize(payload, agent)
     from .redact import redact
     from .store import connect
 
@@ -79,7 +74,7 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
                 if meta is not None:
                     # OR IGNORE: two first events of one session can race; the loser must keep its event
                     con.execute("INSERT OR IGNORE INTO sessions(session_id,cwd,repo_root,start_ts,head_start,branch_start,"
-                                "dirty_start,start_known) VALUES(?,?,?,?,?,?,?,?)", meta)
+                                "dirty_start,start_known,agent) VALUES(?,?,?,?,?,?,?,?,?)", meta + (payload["agent"],))
                 if event == "SessionStart":
                     con.execute("UPDATE sessions SET start_known=1 WHERE session_id=?", (sid,))
                 if event in ("Stop", "SessionEnd"):
@@ -105,12 +100,14 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
         con.close()
 
 
-def main() -> int:
+def main(argv=None) -> int:
     try:
+        argv = sys.argv[1:] if argv is None else argv
+        agent = argv[argv.index("--agent") + 1] if "--agent" in argv[:-1] else None
         data = sys.stdin.read()
         payload = json.loads(data) if data.strip() else {}
         if isinstance(payload, dict):
-            record(payload)
+            record(payload, agent=agent)
     except BaseException:  # fail-open: never break the agent
         pass
     return 0

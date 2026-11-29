@@ -1,6 +1,6 @@
 # AgentBox
 
-A local flight recorder and auditor for Claude Code sessions. It answers two questions about what a coding agent did:
+A local flight recorder and auditor for coding-agent sessions: **Claude Code, Codex CLI, Gemini CLI and Cursor**. It answers two questions about what an agent did:
 
 1. **Which prompt and which tool call wrote each line of the final diff?** (line-level provenance)
 2. **Did the change do what was asked?** (per-requirement verdicts from PR Intent Audit, a separate project of mine, called through an adapter)
@@ -20,15 +20,16 @@ Try both without Claude Code: `python tools/demo.py --fleet demo-store` then `AG
 ## Quick start
 ```
 pip install -e .
-agentbox install-hooks --project path/to/repo   # adds AgentBox's hooks; your other hooks stay, the old file is backed up
+agentbox install-hooks --project path/to/repo   # Claude Code; add --agent codex|gemini|cursor for the others
+                                                # your other hooks stay, the old file is backed up
 agentbox doctor --project path/to/repo          # checks git, the store, and that the installed hook really records
 # work with Claude Code in that repo, then:
 agentbox serve                                  # dashboard at http://127.0.0.1:8765
 ```
 | Command | What it does |
 |---|---|
-| `install-hooks` / `uninstall-hooks` | Add or remove only AgentBox's hooks (`--project DIR` or `--user` for every repo). Re-installing never duplicates. |
-| `doctor` | Checks Python, git, the store, the installed hook (runs it and times it), and the intent-audit setup. |
+| `install-hooks` / `uninstall-hooks` | Add or remove only AgentBox's hooks (`--agent claude/codex/gemini/cursor`, `--project DIR` or `--user` for every repo). Re-installing never duplicates. `--http` (Claude Code): send events to a running `agentbox serve` instead of starting a process per event. |
+| `doctor` | Checks Python, git, the store, every agent's installed hooks (runs or pings them and times them), and the intent-audit setup. |
 | `serve` | Local dashboard, live while a session runs. Binds to 127.0.0.1. |
 | `export --out DIR` | The dashboard and every report as static HTML files. |
 | `sessions`, `show`, `provenance` | Terminal views. `provenance --json` for scripts. |
@@ -50,9 +51,10 @@ Intent audit setup: set `AGENTBOX_PR_AUDIT` to a pr-intent-audit checkout and `A
 | No events lost when hooks fire in parallel | measured: 120 hook processes at once, 120/120 stored (before the fix: 3 of 80 lost); CI runs 30 at once | measured + regression test |
 | Old reports do not change when the repo changes later | end-of-session snapshots; test edits the repo after a session and checks the report | tested in CI |
 | The collector never breaks the agent | bad input, unwritable store, import failure: exit 0, no output | tested in CI |
+| Works with Codex CLI, Gemini CLI and Cursor | adapters written from each tool's hook documentation; tested with payloads in the documented shape, including attribution of their edit tools through state snapshots | **not yet verified with real sessions of those agents** |
 | Works on Windows and Linux | CI on both, Python 3.10 and 3.12; 25 live Claude Code sessions recorded end to end on Windows (1 by hand, 24 in the benchmark) | real |
 
-Hook overhead per tool call: **144 ms on Windows** (owner's laptop, Python 3.12, measured by `agentbox doctor`, including the shell it starts from), **38 ms on Linux** (container, Python 3.13; Python start-up alone is 17 ms). A session's first event also reads git: 251 ms on Windows. Since v0.3, Bash and other file-changing calls also take a state snapshot (one `git diff`; Linux 63 ms instead of 38 ms; off with `AGENTBOX_STATE_SNAPSHOTS=0`). Most of the Windows cost is starting Python itself. `agentbox doctor` measures it on your machine.
+Hook overhead per tool call with HTTP hooks (`install-hooks --http`, Claude Code): **3.1 ms** on Linux (7.9 ms with a state snapshot). With command hooks: **144 ms on Windows** (owner's laptop, Python 3.12, measured by `agentbox doctor`, including the shell it starts from), **38 ms on Linux** (container, Python 3.13; Python start-up alone is 17 ms). A session's first event also reads git: 251 ms on Windows. Since v0.3, Bash and other file-changing calls also take a state snapshot (one `git diff`; Linux 63 ms instead of 38 ms; off with `AGENTBOX_STATE_SNAPSHOTS=0`). Most of the Windows cost is starting Python itself. `agentbox doctor` measures it on your machine.
 
 ## Real-session accuracy
 `bench/realbench` runs 12 Claude Code sessions (`claude -p`) on fresh practice repos: new methods, renames across files, a new module, a `sed` edit, a heredoc, docstrings, a revert, boilerplate, multi-file changes, a refactor, and a person's edit and a formatter run between prompts. A separate hook commits the whole repo into a shadow git history after every tool call and before every prompt; `git blame` over that history is the ground truth.
@@ -65,6 +67,9 @@ Hook overhead per tool call: **144 ms on Windows** (owner's laptop, Python 3.12,
 Run 1 got every Edit and Write line right (103/103) but missed 36 of 52 lines Claude wrote through Bash: it edits files with `sed -i` and `python - <<EOF` scripts, whose hook payload carries the command, not the resulting text. AgentBox never named a wrong call; it reported those lines as unexplained. v0.3 records the repo state after every call that can change files invisibly and before every prompt, and credits the call with what changed. Run 2: Edit 67/67, Write 39/39, Bash 38/38, and the 4 lines a person or formatter changed between prompts correctly not credited to the agent.
 
 Read this carefully: for Bash lines v0.3 now works the way the ground truth does (compare states after the call), so run 2 shows the recording works, not that an independent method agrees; Edit and Write lines are still attributed from patches, independently of the truth. It is one model, one small practice codebase and 12 sessions; the parallel-tool-call and subagent paths were not exercised. Results: `bench/realbench/results/`. Reproduce: `python bench/realbench/run.py`.
+
+## Architecture
+Adapters turn each agent's hook payloads into one event shape; the collector redacts and stores them in SQLite and records repo-state snapshots where a payload cannot say what changed; provenance replays patches and states onto a per-line ownership map. Diagrams, data model, the recording sequence and security notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## How provenance works
 **v2** (`src/agentbox/replay.py`, used everywhere): start from each file at the session's base commit, replay every recorded Edit/Write patch (Claude Code's `structuredPatch`), every recorded repo state after a Bash or other file-changing call (falling back to parsing `cat > f` / `cat >> f` heredocs), and every state before a prompt (owned by nobody) in order, tagging each inserted line with the call that inserted it, then align the replayed state with the file as it was when the agent stopped. Lines that do not align (sed, formatters, human edits, lost events) are reported as **unattributed**, and the report shows that rate.
@@ -100,4 +105,4 @@ Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, a
 `src/agentbox/` collector, store, redaction, snapshots, provenance v1/v2, audit adapter, report and dashboard, local server, CLI · `bench/` planted-edit benchmark and results · `tools/` hook shim, demo generator, Day-1 payload capture and replay · `docs/` evidence, raw payload notes, prior art · `DECISIONS.md` how the plan changed and why.
 
 ## Not built
-Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), real-session numbers on larger codebases and other models, recording of non-Claude agents.
+Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), real-session numbers on larger codebases and other models, real sessions recorded from Codex CLI, Gemini CLI and Cursor.

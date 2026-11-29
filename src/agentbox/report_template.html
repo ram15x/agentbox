@@ -220,7 +220,7 @@ app.appendChild(h1);
 var repo = String(S.repo_root||S.cwd||"").replace(/\\/g,"/"); var repoName = repo.split("/").filter(Boolean).pop() || repo;
 var meta = el("div","meta");
 function mi(k, v, mono){ var s=el("span"); s.appendChild(document.createTextNode(k+" ")); var b=el(mono?"code":"b",null,v); s.appendChild(b); meta.appendChild(s); }
-mi("Repository", repoName); if (S.branch_start) mi("Branch", S.branch_start, true);
+var AGENT = {claude:"Claude Code", codex:"Codex CLI", gemini:"Gemini CLI", cursor:"Cursor"}; mi("Agent", AGENT[S.agent||"claude"]||S.agent); mi("Repository", repoName); if (S.branch_start) mi("Branch", S.branch_start, true);
 mi("Base", String(S.head_start||"unknown").slice(0,10), true);
 mi("Started", fmtD(S.start_ts)+", "+fmtT(S.start_ts));
 mi("Duration", S.end_ts ? dur(S.end_ts - S.start_ts) : "still open");

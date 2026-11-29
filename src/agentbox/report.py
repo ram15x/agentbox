@@ -88,7 +88,7 @@ def build_data(session: dict, events: list, turns, prov, diff_text: str, audit: 
         "version": __version__,
         "generated": time.time(),
         "session": {k: session.get(k) for k in ("session_id", "repo_root", "cwd", "start_ts", "end_ts",
-                                                 "head_start", "branch_start", "dirty_start", "start_known")},
+                                                 "head_start", "branch_start", "dirty_start", "start_known", "agent")},
         "turns": [{"i": t.index, "prompt": t.prompt, "ts": tts.get(t.index)} for t in turns],
         "calls": calls,
         "files": files,

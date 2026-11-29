@@ -60,6 +60,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:8px;pa
 .t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m{color:var(--mute);font-size:12.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m code{font-family:var(--mono);font-size:12px;color:var(--ink2)}
+.ag{font-size:11.5px;color:var(--ink2);border:1px solid var(--line2);border-radius:5px;padding:0 6px;margin-right:8px}
 .c{font-family:var(--mono);font-size:12.5px;color:var(--ink2);text-align:right}
 .c small{display:block;color:var(--mute);font-family:var(--sans);font-size:11.5px}
 .c .bad{color:var(--flag)}
@@ -85,6 +86,7 @@ var D = JSON.parse(document.getElementById("data").textContent);
 function el(t,c,x){ var e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; }
 function ago(ts){ var s=Date.now()/1000-ts; if(s<60) return "just now"; if(s<3600) return Math.round(s/60)+" min ago"; if(s<86400) return Math.round(s/3600)+" h ago"; var d=Math.round(s/86400); return d+(d===1?" day ago":" days ago"); }
 function dur(s){ if(!s||s<0) return "-"; if(s<60) return Math.round(s)+" s"; if(s<3600) return Math.round(s/60)+" min"; return (s/3600).toFixed(1)+" h"; }
+var AG = {claude:"Claude Code", codex:"Codex", gemini:"Gemini", cursor:"Cursor"};
 function base(p){ p=String(p||"").replace(/\\/g,"/"); return p.split("/").filter(Boolean).pop()||p; }
 var NS="http://www.w3.org/2000/svg"; function sv(t,a){ var e=document.createElementNS(NS,t); for(var k in a) e.setAttribute(k,a[k]); return e; }
 var app = document.getElementById("app"), rows = D.sessions, range = 7, q = "", repoSel = "", rowEls = {}, barEls = {};
@@ -100,14 +102,14 @@ sh.appendChild(rg); var shr = el("span","r","Bar height: tool calls. Rust: had f
 var svg = sv("svg",{"class":"act",role:"img","aria-label":"Sessions over time"}); strip.appendChild(svg); app.appendChild(strip);
 
 var tools = el("div","tools");
-var search = el("input","search"); search.type="search"; search.placeholder="Search prompts and repositories"; search.setAttribute("aria-label","Search sessions");
+var search = el("input","search"); search.type="search"; search.placeholder="Search prompts, repositories and agents"; search.setAttribute("aria-label","Search sessions");
 search.addEventListener("input", function(){ q=search.value.toLowerCase(); list(); draw(); }); tools.appendChild(search);
 var sel = el("select"); sel.setAttribute("aria-label","Repository"); sel.addEventListener("change", function(){ repoSel=sel.value; list(); draw(); }); tools.appendChild(sel);
 var cnt = el("span","count"); tools.appendChild(cnt); app.appendChild(tools);
 var listEl = el("div","list"); app.appendChild(listEl);
 var foot = el("footer",null,"Everything here comes from the local store above. Nothing is uploaded."); app.appendChild(foot);
 
-function visible(){ return rows.filter(function(r){ return (!repoSel || r.repo===repoSel) && (!q || (r.prompt+" "+r.repo).toLowerCase().indexOf(q)>=0); }); }
+function visible(){ return rows.filter(function(r){ return (!repoSel || r.repo===repoSel) && (!q || (r.prompt+" "+r.repo+" "+(AG[r.agent]||r.agent)).toLowerCase().indexOf(q)>=0); }); }
 function header(){
   var live = rows.filter(function(r){ return r.live; }).length, repos = {}; rows.forEach(function(r){ repos[r.repo]=1; });
   h1.textContent = rows.length ? (live ? (live===1 ? "An agent is working right now" : live+" agents are working right now") : "Recorded agent sessions") : "No sessions recorded yet";
@@ -130,7 +132,7 @@ function list(){
     var a = el("a","row"); a.href = D.link.replace("{id}", encodeURIComponent(r.id));
     a.appendChild(el("span","dot "+(r.live?"live":"ended"))).title = r.live ? "Running" : "Finished";
     var mid = el("div"); mid.appendChild(el("div","t", r.prompt || "(no prompt recorded)"));
-    var m = el("div","m"); m.appendChild(el("code",null,base(r.repo))); m.appendChild(document.createTextNode("   "+ago(r.start)+(r.end?", ran "+dur(r.end-r.start):"")+(r.subagent_calls?", "+r.subagent_calls+" subagent calls":""))); mid.appendChild(m); a.appendChild(mid);
+    var m = el("div","m"); m.appendChild(el("span","ag",AG[r.agent]||r.agent)); m.appendChild(el("code",null,base(r.repo))); m.appendChild(document.createTextNode("   "+ago(r.start)+(r.end?", ran "+dur(r.end-r.start):"")+(r.subagent_calls?", "+r.subagent_calls+" subagent calls":""))); mid.appendChild(m); a.appendChild(mid);
     var c1 = el("div","c hide"); c1.appendChild(document.createTextNode(r.prompts+(r.prompts===1?" prompt":" prompts"))); c1.appendChild(el("small",null,r.events+" events")); a.appendChild(c1);
     var c2 = el("div","c hide"); var calls = el("span", r.failed?"":null, r.calls+" calls"); c2.appendChild(calls); c2.appendChild(el("small", null, r.failed ? r.failed+" failed" : "none failed")); if (r.failed) c2.querySelector("small").className="bad"; a.appendChild(c2);
     var c3 = el("div","c hide"); c3.appendChild(document.createTextNode(r.snapshot ? "snapshot" : "no snapshot")); c3.appendChild(el("small",null,r.snapshot ? ago(r.snapshot) : "report uses repo now")); a.appendChild(c3);

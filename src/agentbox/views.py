@@ -40,7 +40,7 @@ def session_rows(con) -> list[dict]:
             except ValueError:
                 pass
         last = agg["last"] or s["start_ts"]
-        out.append({"id": s["session_id"], "repo": s["repo_root"] or s["cwd"], "start": s["start_ts"], "end": s["end_ts"],
+        out.append({"id": s["session_id"], "agent": s.get("agent") or "claude", "repo": s["repo_root"] or s["cwd"], "start": s["start_ts"], "end": s["end_ts"],
                     "last": last, "events": agg["n"], "prompts": agg["prompts"] or 0, "calls": agg["calls"] or 0,
                     "failed": agg["failed"] or 0, "subagent_calls": agg["sub"] or 0, "prompt": prompt[:300],
                     "snapshot": snap["ts"] if snap else None, "requirements": req,

@@ -19,11 +19,16 @@ def _fmt(ts):
 
 
 # ---------- setup ----------
+AGENT_NAMES = {"claude": "Claude Code", "codex": "Codex CLI", "gemini": "Gemini CLI", "cursor": "Cursor"}
+
+
 def cmd_install(a):
-    cmd = a.command or hooks.default_command(a.python)
-    path = hooks.settings_path(a.project, a.user)
+    if a.http and a.agent != "claude":
+        raise SystemExit("HTTP hooks are a Claude Code feature; the other agents use command hooks (drop --http).")
+    cmd = hooks.http_entry(a.port, a.agent) if a.http else (a.command or hooks.default_command(a.python, a.agent))
+    path = hooks.settings_path(a.project, a.user, a.agent)
     cur = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    new = hooks.merged(cur, cmd)
+    new = hooks.merged(cur, cmd, a.agent)
     if a.dry_run:
         print(json.dumps(new, indent=2))
         return 0
@@ -31,22 +36,25 @@ def cmd_install(a):
         print(f"AgentBox hooks are already installed in {path}")
         return 0
     backup = hooks.write_with_backup(path, new)
-    print(f"Installed AgentBox hooks in {path} for {len(hooks.EVENTS)} events.")
-    print(f"Hook command: {cmd}")
+    print(f"Installed AgentBox hooks for {AGENT_NAMES[a.agent]} in {path} ({len(hooks.SPEC[a.agent]['events'])} events).")
+    print(f"Hook: {cmd['url'] + ' (HTTP, needs `agentbox serve` running)' if isinstance(cmd, dict) else cmd}")
     if backup:
         print(f"Your previous settings are saved at {backup}")
     print("Other hooks in that file were left as they were. Remove ours with: agentbox uninstall-hooks"
+          + (f" --agent {a.agent}" if a.agent != "claude" else "")
           + (" --user" if a.user else f" --project {a.project}" if a.project else ""))
+    if a.agent == "codex":
+        print("Codex runs new project hooks only after you trust them: open Codex in that folder and use /hooks.")
     return 0
 
 
 def cmd_uninstall(a):
-    path = hooks.settings_path(a.project, a.user)
+    path = hooks.settings_path(a.project, a.user, a.agent)
     if not path.exists():
         print(f"No settings file at {path}; nothing to remove.")
         return 0
     cur = json.loads(path.read_text(encoding="utf-8"))
-    new, n = hooks.removed(cur)
+    new, n = hooks.removed(cur, a.agent)
     if not n:
         print(f"No AgentBox hooks in {path}.")
         return 0
@@ -79,18 +87,47 @@ def cmd_doctor(a):
         line(True, f"Store {db_path(h)}", f"{s} session{'' if s == 1 else 's'}, {n} event{'' if n == 1 else 's'}, last event {_fmt(last)}")
     except (OSError, sqlite3.Error) as e:
         line(False, f"Store {db_path(h)} is not usable", str(e))
-    path = hooks.settings_path(a.project, a.user)
-    try:
-        st = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        evs = [e for e in hooks.installed_events(st) if e in hooks.EVENTS]
-        missing = [e for e in hooks.EVENTS if e not in evs]
+    found_any = False
+    for agent in hooks.SPEC:
+        path = hooks.settings_path(a.project, a.user, agent)
+        if not path.exists():
+            continue
+        try:
+            st = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            line(False, f"Could not read {path}", str(e))
+            continue
+        want = hooks.SPEC[agent]["events"]
+        evs = [e for e in hooks.installed_events(st, agent) if e in want]
         if not evs:
-            line(None, f"No AgentBox hooks in {path}", "Run: agentbox install-hooks" + (" --user" if a.user else f" --project {a.project or '.'}"))
-        else:
-            line(not missing or None, f"Hooks installed in {path} for {len(evs)} of {len(hooks.EVENTS)} events",
-                 f"missing: {', '.join(missing)} (re-run install-hooks)" if missing else "")
-            cmd = next(hh["command"] for g in st["hooks"][evs[0]] for hh in g["hooks"] if hooks.is_ours(hh.get("command", "")))
-            repo = str(Path(a.project or ".").resolve())
+            continue
+        found_any = True
+        missing = [e for e in want if e not in evs]
+        line(not missing or None, f"{AGENT_NAMES[agent]} hooks in {path} for {len(evs)} of {len(want)} events",
+             f"missing: {', '.join(missing)} (re-run install-hooks --agent {agent})" if missing else "")
+        cmd = hooks.first_command(st, agent)
+        repo = str(Path(a.project or ".").resolve())
+        if isinstance(cmd, dict):   # HTTP hook: the dashboard server must be running
+            import urllib.request
+            url = cmd["url"]
+            base = url.split("/hook")[0]
+            try:
+                with urllib.request.urlopen(base + "/api/ping", timeout=3) as r:
+                    ver = json.loads(r.read())["agentbox"]
+                body = json.dumps({"session_id": "doctor", "hook_event_name": "PostToolUse", "cwd": repo}).encode()
+                times = []
+                for _ in range(5):
+                    req = urllib.request.Request(url, data=body, method="POST",
+                                                 headers={"Content-Type": "application/json", "X-AgentBox": "1", "X-AgentBox-Dry": "1"})
+                    t = time.perf_counter()
+                    urllib.request.urlopen(req, timeout=5).read()
+                    times.append((time.perf_counter() - t) * 1000)
+                line(True, f"  HTTP hook reaches AgentBox {ver} at {base}: {sorted(times)[2]:.1f} ms per event")
+            except OSError as e:
+                line(False, f"  HTTP hook target {url} is not answering",
+                     f"start it with: agentbox serve   (while it is down, events are lost; Claude Code shows a non-blocking error) [{e}]")
+            continue
+        try:
             with tempfile.TemporaryDirectory() as td:
                 env = {**os.environ, "AGENTBOX_HOME": td}
 
@@ -104,10 +141,13 @@ def cmd_doctor(a):
                 later = sorted(fire("PostToolUse")[1] for _ in range(3))[1]
                 stored = (Path(td) / "agentbox.db").exists()
             line(r1.returncode == 0 and stored and not r1.stdout,
-                 f"Hook command runs and records: {later:.0f} ms per tool call, {first:.0f} ms for a session's first event (reads git)",
+                 f"  hook runs and records: {later:.0f} ms per tool call, {first:.0f} ms for a session's first event (reads git)",
                  "" if stored else f"the command did not write a record: {cmd}\n       {r1.stderr.strip()[:200]}")
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        line(False, f"Could not read {path}", str(e))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            line(False, "  hook command could not run", str(e))
+    if not found_any:
+        line(None, "No AgentBox hooks found for any agent here",
+             "Run: agentbox install-hooks [--agent claude|codex|gemini|cursor]" + (" --user" if a.user else f" --project {a.project or '.'}"))
     root = os.environ.get("AGENTBOX_PR_AUDIT")
     if not root:
         line(None, "Intent audit not configured", "Optional: set AGENTBOX_PR_AUDIT to a pr-intent-audit checkout")
@@ -285,12 +325,16 @@ def main(argv=None) -> int:
     for name, f, h in (("install-hooks", cmd_install, "Add AgentBox's hooks to a Claude Code settings file (keeps other hooks, backs the file up)"),
                        ("uninstall-hooks", cmd_uninstall, "Remove only AgentBox's hooks from a settings file")):
         p = add(name, f, h)
-        p.add_argument("--project", help="repo whose .claude/settings.json to change (default: current folder)")
+        p.add_argument("--project", help="repo whose settings to change (default: current folder)")
+        p.add_argument("--agent", choices=["claude", "codex", "gemini", "cursor"], default="claude",
+                       help="which coding agent's hook file (default: claude)")
         p.add_argument("--user", action="store_true", help="change ~/.claude/settings.json instead (every repo)")
         if name == "install-hooks":
             p.add_argument("--python", help="interpreter the hook should use (default: this one)")
             p.add_argument("--command", help="exact hook command to install")
             p.add_argument("--dry-run", action="store_true", help="print the resulting settings instead of writing them")
+            p.add_argument("--http", action="store_true", help="Claude Code only: send events to a running `agentbox serve` instead of starting a process per event")
+            p.add_argument("--port", type=int, default=8765, help="port of `agentbox serve` for --http (default 8765)")
     p = add("doctor", cmd_doctor, "Check that recording works end to end")
     p.add_argument("--project"); p.add_argument("--user", action="store_true")
     p = add("sessions", cmd_sessions, "List recorded sessions"); p.add_argument("--limit", type=int, default=20)

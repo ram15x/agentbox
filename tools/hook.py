@@ -7,4 +7,4 @@ try:
     from agentbox.collector import main
 except BaseException:  # fail-open even if the package cannot be imported
     raise SystemExit(0)
-raise SystemExit(main())
+raise SystemExit(main(sys.argv[1:]))

@@ -55,3 +55,8 @@
 - Server is read-only, 127.0.0.1, Host-header checked, strict CSP; it never runs the intent audit (that sends code to an LLM).
 - Rejected for now: websockets/live streaming (needs a dependency), a JS framework (single-file HTML keeps reports portable), auth on the server (local-only bind instead).
 - (j) Real-session benchmark: run 1 (v0.2) 77% of lines; Bash-made edits invisible. v0.3 records repo state after file-changing calls and before prompts; run 2 148/148. Caveat recorded: for Bash lines the method now resembles the ground truth's.
+
+## 2026-11-29 (k) v0.4: any agent, resident service, architecture doc
+- Owner asked "why only Claude Code?". Checked docs: Codex CLI, Gemini CLI and Cursor now all have hooks. Added adapters that normalize their payloads to the Claude-shaped internal event; their patch-less edit tools are attributed via v0.3 state snapshots, so the pipeline is agent-agnostic. Not yet verified with real sessions of those agents.
+- HTTP hooks (Claude Code `type: "http"`) into `agentbox serve`: 3.1 ms vs 38 ms per event on Linux. Opt-in, because events are lost while the server is down. CSRF guard: required custom header (no CORS preflight is ever approved).
+- docs/ARCHITECTURE.md with component, data-model and sequence diagrams (rendered and checked with mermaid 11 before publishing).

@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS sessions(
   head_end TEXT,
   branch_start TEXT,
   dirty_start INTEGER,
-  start_known INTEGER DEFAULT 1
+  start_known INTEGER DEFAULT 1,
+  agent TEXT
 );
 CREATE TABLE IF NOT EXISTS snapshots(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -62,7 +63,7 @@ def db_path(home: Path | None = None) -> Path:
     return (home or home_dir()) / "agentbox.db"
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection:
@@ -81,6 +82,8 @@ def connect(home: Path | None = None, busy_ms: int = 5000) -> sqlite3.Connection
                 for stmt in SCHEMA.split(";"):
                     if stmt.strip():
                         con.execute(stmt)
+                if "agent" not in {r[1] for r in con.execute("PRAGMA table_info(sessions)")}:
+                    con.execute("ALTER TABLE sessions ADD COLUMN agent TEXT")
                 cols = {r[1] for r in con.execute("PRAGMA table_info(snapshots)")}
                 for col, typ in (("event_id", "INTEGER"), ("kind", "TEXT"), ("digest", "TEXT")):
                     if col not in cols:   # upgrading a v2 store

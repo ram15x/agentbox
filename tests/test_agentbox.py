@@ -478,7 +478,7 @@ def test_doctor_runs_the_installed_hook(tmp_path, monkeypatch, capsys):
     assert cli_main(["install-hooks", "--project", str(proj), "--command", f'"{sys.executable}" "{shim}"']) == 0
     assert cli_main(["doctor", "--project", str(proj)]) == 0
     out = capsys.readouterr().out
-    assert "Hook command runs and records" in out and "per tool call" in out and "[FAIL]" not in out
+    assert "hook runs and records" in out and "per tool call" in out and "[FAIL]" not in out
 
 
 def test_subagent_calls_are_tagged(repo, tmp_path):
@@ -566,3 +566,124 @@ def test_state_snapshots_can_be_disabled(repo, tmp_path, monkeypatch):
     collector.record({"session_id": "o", "hook_event_name": "PostToolUse", "cwd": str(repo), "tool_name": "Bash",
                       "tool_input": {"command": "x"}}, home=home)
     assert connect(home).execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 0
+
+
+def test_normalize_each_agent():
+    from agentbox.agents import normalize
+    g = normalize({"session_id": "g", "hook_event_name": "AfterTool", "cwd": "/r", "tool_name": "write_file",
+                   "tool_input": {"file_path": "a"}, "tool_response": {"llmContent": "", "error": "boom"},
+                   "mcp_context": {}, "timestamp": "2026-11-29T00:00:00Z"})
+    assert g["agent"] == "gemini" and g["hook_event_name"] == "PostToolUseFailure" and g["native_event"] == "AfterTool"
+    assert normalize({"session_id": "g", "hook_event_name": "BeforeAgent", "prompt": "hi", "mcp_context": {}})["hook_event_name"] == "UserPromptSubmit"
+    c = normalize({"conversation_id": "c1", "hook_event_name": "afterFileEdit", "workspace_roots": ["/w"],
+                   "file_path": "/w/x.py", "edits": [{"old_string": "a", "new_string": "b"}], "cursor_version": "3"})
+    assert (c["agent"], c["session_id"], c["cwd"], c["hook_event_name"], c["tool_name"]) == ("cursor", "c1", "/w", "PostToolUse", "afterFileEdit")
+    x = normalize({"session_id": "x", "turn_id": "t", "hook_event_name": "PostToolUse", "tool_name": "apply_patch",
+                   "tool_input": {"command": "*** Begin Patch"}, "model": "gpt"})
+    assert x["agent"] == "codex" and x["hook_event_name"] == "PostToolUse"
+    assert normalize({"session_id": "s", "hook_event_name": "Stop"})["agent"] == "claude"
+    assert normalize({"session_id": "s", "hook_event_name": "Stop"}, "codex")["agent"] == "codex"   # --agent wins
+
+
+@pytest.mark.parametrize("agent,events,edit_event", [
+    ("codex", None, {"hook_event_name": "PostToolUse", "turn_id": "t", "tool_name": "apply_patch",
+                     "tool_use_id": "c1", "tool_input": {"command": "*** Begin Patch ..."}}),
+    ("gemini", None, {"hook_event_name": "AfterTool", "tool_name": "replace", "mcp_context": {},
+                      "tool_input": {"file_path": "app.py"}, "tool_response": {"llmContent": "ok"}}),
+    ("cursor", None, {"hook_event_name": "afterFileEdit", "cursor_version": "3", "file_path": "app.py",
+                      "edits": [{"old_string": "x", "new_string": "y"}]}),
+])
+def test_other_agents_edits_are_attributed(repo, tmp_path, agent, events, edit_event):
+    """Edits with no patch in the payload are attributed through state snapshots, for every agent."""
+    from agentbox import views
+    home = tmp_path / "h"
+    sid_key = "conversation_id" if agent == "cursor" else "session_id"
+    base = {sid_key: "s-" + agent, "cwd": str(repo)} if agent != "cursor" else {sid_key: "s-" + agent, "workspace_roots": [str(repo)]}
+    start = {"codex": "SessionStart", "gemini": "SessionStart", "cursor": "sessionStart"}[agent]
+    prompt = {"codex": ("UserPromptSubmit", {"prompt": "add h", "turn_id": "t"}), "gemini": ("BeforeAgent", {"prompt": "add h"}),
+              "cursor": ("beforeSubmitPrompt", {"prompt": "add h"})}[agent]
+    stop = {"codex": "Stop", "gemini": "AfterAgent", "cursor": "stop"}[agent]
+    collector.record({**base, "hook_event_name": start}, home=home, agent=agent)
+    collector.record({**base, "hook_event_name": prompt[0], **prompt[1]}, home=home, agent=agent)
+    (repo / "app.py").write_text("def f():\n    return 1\n\n\ndef h():\n    return 3\n")
+    collector.record({**base, **edit_event}, home=home, agent=agent)
+    collector.record({**base, "hook_event_name": stop}, home=home, agent=agent)
+    con = connect(home)
+    assert con.execute("SELECT agent FROM sessions").fetchone()[0] == agent
+    v = views.load_session(con, "s-" + agent)
+    assert [t.prompt for t in v["turns"]] == ["add h"]
+    assert v["prov"].total == 2 and v["prov"].unattributed == 0
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "cursor"])
+def test_install_uninstall_round_trip_each_agent(tmp_path, agent):
+    proj = tmp_path / "p"
+    f = proj.joinpath(*hookmod.SPEC[agent]["file"])
+    f.parent.mkdir(parents=True)
+    theirs = ({"version": 1, "hooks": {"stop": [{"command": "notify"}]}} if agent == "cursor"
+              else {"other": 1, "hooks": {list(hookmod.SPEC[agent]["events"])[0]: [{"hooks": [{"type": "command", "command": "notify"}]}]}})
+    f.write_text(json.dumps(theirs))
+    assert cli_main(["install-hooks", "--agent", agent, "--project", str(proj), "--command", "py -m agentbox hook --agent " + agent]) == 0
+    s1 = json.loads(f.read_text())
+    assert set(hookmod.installed_events(s1, agent)) == set(hookmod.SPEC[agent]["events"])
+    assert cli_main(["install-hooks", "--agent", agent, "--project", str(proj), "--command", "py -m agentbox hook --agent " + agent]) == 0
+    assert json.loads(f.read_text()) == s1
+    assert cli_main(["uninstall-hooks", "--agent", agent, "--project", str(proj)]) == 0
+    assert json.loads(f.read_text()) == theirs
+
+
+def test_hook_agent_flag_via_cli(tmp_path):
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    home = tmp_path / "h"
+    r = subprocess.run([sys.executable, "-m", "agentbox", "hook", "--agent", "codex"], input='{"session_id":"z","hook_event_name":"Stop"}',
+                       text=True, capture_output=True, env={**os.environ, "AGENTBOX_HOME": str(home), "PYTHONPATH": src})
+    assert r.returncode == 0 and r.stdout == ""
+    assert json.loads(connect(home).execute("SELECT raw FROM events").fetchone()[0])["agent"] == "codex"
+
+
+def test_http_hooks_record_and_are_guarded(repo, tmp_path, monkeypatch, capsys):
+    import threading, urllib.request, urllib.error
+    from agentbox import server
+    home = tmp_path / "h"
+    monkeypatch.setenv("AGENTBOX_HOME", str(home))
+    srv = server.make_server("127.0.0.1", 0)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{port}/hook/claude"
+
+    def post(payload, headers=None, path=None):
+        req = urllib.request.Request(path or url, data=json.dumps(payload).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, b""
+    try:
+        base = {"session_id": "http1", "cwd": str(repo)}
+        assert post({**base, "hook_event_name": "SessionStart"}, {"X-AgentBox": "1"}) == (204, b"")
+        (repo / "app.py").write_text("def f():\n    return 1\n    # via http\n")
+        assert post({**base, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "x"}},
+                    {"X-AgentBox": "1"})[0] == 204
+        assert post({**base, "hook_event_name": "Stop"}, {"X-AgentBox": "1"})[0] == 204
+        assert post({**base, "hook_event_name": "Stop"})[0] == 403                       # no header: refused
+        assert post({**base, "hook_event_name": "Stop"}, {"X-AgentBox": "1", "Host": "evil.example"})[0] == 403
+        assert post({**base, "hook_event_name": "Stop"}, {"X-AgentBox": "1", "X-AgentBox-Dry": "1"})[0] == 204
+        con = connect(home)
+        assert con.execute("SELECT COUNT(*) FROM events WHERE session_id='http1'").fetchone()[0] == 3
+        from agentbox import views
+        v = views.load_session(con, "http1")
+        assert v["prov"].total == 1 and v["prov"].unattributed == 0
+        # install --http and doctor against this server
+        proj = tmp_path / "p"
+        proj.mkdir()
+        assert cli_main(["install-hooks", "--project", str(proj), "--http", "--port", str(port)]) == 0
+        st = json.loads((proj / ".claude" / "settings.json").read_text())
+        assert st["hooks"]["Stop"][0]["hooks"][0]["url"] == url
+        assert cli_main(["doctor", "--project", str(proj)]) == 0
+        assert "HTTP hook reaches AgentBox" in capsys.readouterr().out
+        assert cli_main(["uninstall-hooks", "--project", str(proj)]) == 0
+        assert json.loads((proj / ".claude" / "settings.json").read_text()) == {}
+    finally:
+        srv.shutdown()
+        srv.server_close()

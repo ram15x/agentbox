@@ -68,6 +68,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/":
                 return self._send(200, dashboard_html(views.session_rows(con), "/s/{id}", "/api/sessions"))
+            if path == "/api/ping":
+                from . import __version__
+                return self._send(200, json.dumps({"agentbox": __version__}), "application/json")
             if path == "/api/sessions":
                 return self._send(200, json.dumps({"sessions": views.session_rows(con)}), "application/json")
             m = re.match(r"^/(s|api/s)/([^/]+)(/stamp)?$", path)
@@ -87,9 +90,41 @@ class Handler(BaseHTTPRequestHandler):
             con.close()
 
     def do_POST(self):  # noqa: N802
+        """Hook events from coding agents (HTTP hooks): POST /hook/<agent>.
+        Requires the custom header X-AgentBox, which a web page cannot send to this server without a
+        CORS preflight this server never approves, so other sites cannot inject events."""
+        host = (self.headers.get("Host") or "").lower()
+        path = urlparse(self.path).path
+        m = re.match(r"^/hook(?:/(claude|codex|gemini|cursor))?$", path)
+        if host not in self.allowed_hosts:
+            return self._send(403, "", "text/plain")
+        if not m:
+            return self._send(405, "Read-only. Hook events go to POST /hook/<agent>.", "text/plain")
+        if self.headers.get("X-AgentBox") != "1":
+            return self._send(403, "", "text/plain")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 8_000_000:
+                return self._send(413 if n else 400, "", "text/plain")
+            payload = json.loads(self.rfile.read(n).decode("utf-8"))
+            if not isinstance(payload, dict):
+                return self._send(400, "", "text/plain")
+            if self.headers.get("X-AgentBox-Dry") != "1":
+                from .collector import record
+                record(payload, agent=m.group(1))
+        except Exception:  # never make the agent show an error for a recording problem
+            pass
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_OPTIONS(self):  # noqa: N802  (no CORS: browsers may not POST events)
+        self._send(405, "", "text/plain")
+
+    def do_PUT(self):  # noqa: N802
         self._send(405, "Read-only.", "text/plain")
 
-    do_PUT = do_DELETE = do_PATCH = do_POST
+    do_DELETE = do_PATCH = do_PUT
 
 
 def make_server(host="127.0.0.1", port=8765):
