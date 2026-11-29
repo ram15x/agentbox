@@ -12,6 +12,8 @@ class Hunk:
     new_start: int
     added: list[tuple[int, str]] = field(default_factory=list)   # (new line no, text)
     removed: list[str] = field(default_factory=list)
+    header: str = ""
+    lines: list[tuple[str, int | None, str]] = field(default_factory=list)  # (' '|'+'|'-', new line no, text), in order
 
 
 @dataclass
@@ -51,7 +53,7 @@ def parse(diff: str) -> list[FileDiff]:
                 continue
         m = _HUNK.match(line)
         if m and cur is not None:
-            hunk = Hunk(old_start=int(m.group(1)), new_start=int(m.group(3)))
+            hunk = Hunk(old_start=int(m.group(1)), new_start=int(m.group(3)), header=line)
             cur.hunks.append(hunk)
             new_ln = hunk.new_start
             continue
@@ -59,11 +61,14 @@ def parse(diff: str) -> list[FileDiff]:
             continue
         if line.startswith("+"):
             hunk.added.append((new_ln, line[1:]))
+            hunk.lines.append(("+", new_ln, line[1:]))
             new_ln += 1
         elif line.startswith("-"):
             hunk.removed.append(line[1:])
+            hunk.lines.append(("-", None, line[1:]))
         elif line.startswith("\\"):
             continue
         else:
+            hunk.lines.append((" ", new_ln, line[1:]))
             new_ln += 1
     return files

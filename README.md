@@ -7,16 +7,20 @@ A local flight recorder and auditor for Claude Code sessions. It answers two que
 
 Everything stays on your machine: SQLite in `~/.agentbox`, no network, standard library only.
 
+![AgentBox session report: requirements linked to the prompt and tool call that wrote each line](docs/report.png)
+
+The report is one offline HTML file. Its flight trace shows every tool call over time, coloured by prompt and sized by duration, with failed calls in orange. The diff tags every added line with the call that wrote it, and lines no recorded call explains are hatched. Each requirement links to the calls and lines that delivered it. Hover anything to highlight what it connects to; click to pin. See it without Claude Code: `python tools/demo.py demo.html` (a scripted demo session, not a real agent run).
+
 ## What is actually shown (and what is not)
 | Claim | Evidence | Strength |
 |---|---|---|
 | Hook payload fields are read correctly | 2 real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, but n=2 |
 | Provenance is accurate | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote; real-world accuracy **not measured** |
-| Provenance works on real payloads | 2 captured sessions replay to 11/11 lines; 1 session recorded live by AgentBox's own collector on Windows: 13/13 lines | plumbing check, not an accuracy rate |
+| Provenance works on real payloads | the 2 real sessions replay to 11/11 lines attributed correctly | plumbing check, not an accuracy rate |
 | Intent audit integration works | 1 real run with a real LLM judge: 4/4 requirement verdicts correct, incl. a planted missing one | n=1 |
 | Collector never breaks the agent | tests: bad input and an unwritable store both exit 0 with no output, via `python -m agentbox hook` and `tools/hook.py` | tested |
 
-Not tested yet: concurrent hook writers from parallel tool calls at volume, interactive (non `-p`) sessions, subagents.
+Not tested yet: concurrent hook writers from parallel tool calls, a full session recorded by AgentBox's own collector on Windows, subagents.
 
 ## Quick start (use a scratch repo, not a real one)
 ```
@@ -27,7 +31,7 @@ agentbox install-hooks --project path/to/scratch-repo   # prints/writes .claude/
 agentbox sessions
 agentbox show <session-prefix>
 agentbox provenance <session-prefix>
-agentbox report <session-prefix | last> --out report.html
+agentbox report <session-prefix | last> --out report.html [--audit]   # --audit runs the intent check first
 agentbox payloads --limit 10          # raw (redacted) events, to check fields
 ```
 Intent audit: set `AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` and `AGENTBOX_PR_AUDIT_PYTHON=<its .venv python>`; keys are read from that project's `.env`. Then `agentbox audit <session>` (uses the session's prompts as the ask), or audit any repo state directly:

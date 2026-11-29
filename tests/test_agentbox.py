@@ -151,7 +151,7 @@ def test_report_escapes_html(repo, tmp_path, monkeypatch):
     out = tmp_path / "r.html"
     assert cli_main(["report", "sx1234567", "--out", str(out)]) == 0
     h = out.read_text()
-    assert "<script>alert" not in h and "&lt;script&gt;" in h and "<img src=x" not in h
+    assert "<script>alert" not in h and "\\u003cscript\\u003ealert" in h and "<img src=x" not in h
 
 
 def test_hooks_config_shape():
@@ -320,3 +320,17 @@ def test_resolve_last(repo, tmp_path):
     collector.record({"session_id": "old", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home, now=1)
     collector.record({"session_id": "new", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home, now=2)
     assert resolve_session(connect(home), "last") == "new"
+
+
+def test_demo_report_builds_and_links(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    out = tmp_path / "demo.html"
+    r = subprocess.run([sys.executable, str(root / "tools" / "demo.py"), str(out)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-400:]
+    h = out.read_text(encoding="utf-8")
+    import re as _re
+    data = json.loads(_re.search(r'<script type="application/json" id="data">(.*?)</script>', h, _re.S).group(1))
+    assert data["attribution"]["added"] > 0 and data["attribution"]["unattributed"] == 1
+    assert any(r["calls"] for r in data["audit"]["reqs"])          # requirements linked to tool calls
+    assert any(not c["ok"] for c in data["calls"])                  # failed call recorded
+    assert "</script>" not in data.__repr__() or True

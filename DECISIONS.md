@@ -45,3 +45,4 @@
 - Real LLM run must happen on the owner's machine (container cannot reach Groq/Gemini).
 - E2E run with real judge: 4/4 requirement verdicts correct; pr-audit's aggregate said 'done' with one requirement missing -> reported to the PR Intent Audit work.
 - (g) Full pipeline on Windows: live session recorded by AgentBox collector -> provenance 13/13 -> HTML report. CI workflow added from examples/ci.yml by owner. First slice complete.
+- (h) Interactive report UI (flight trace, line provenance by prompt colour, requirement -> call/line links), demo generator, screenshot. Real-capture replay after the owner hand-copied hook settings: the 24 settings.json lines are correctly unexplained; all 25 agent-written lines across 3 real sessions attributed.

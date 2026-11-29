@@ -112,17 +112,27 @@ def cmd_check(a):
 def cmd_report(a):
     con = connect()
     sid, s, ev, turns, inserts = _load(con, a.session)
-    prov, b = _prov(s, ev, a.base)
-    sm = provenance.summarize(prov, turns)
-    tools: dict = {}
-    for e in ev:
-        if e["event"] == "PostToolUse":
-            tools[e["tool_name"]] = tools.get(e["tool_name"], 0) + 1
-    res, err = None, "run `agentbox audit` first, or set AGENTBOX_PR_AUDIT"
-    row = con.execute("SELECT result FROM audits WHERE session_id=? AND ok=1 ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
-    if row:
-        res, err = json.loads(row["result"]), None
-    Path(a.out).write_text(report.render(s, turns, sm, prov, res, err, tools), encoding="utf-8")
+    base = a.base or s.get("head_start")
+    if not s.get("repo_root") or not base:
+        raise SystemExit("session has no git repo or base commit; pass --base")
+    diff = gitmeta.net_diff(s["repo_root"], base)
+    prov = replay.attribute_replay(s["repo_root"], base, ev, diff, s["repo_root"])
+    res, err = None, None
+    if a.audit:
+        ask = "\n\n".join(t.prompt for t in turns)
+        try:
+            res = audit_mod.run(s["repo_root"], ask, base, a.retrieval)
+            with con:
+                con.execute("INSERT INTO audits(session_id,ts,auditor,base,ask,ok,result) VALUES(?,?,?,?,?,?,?)",
+                            (sid, time.time(), "pr-intent-audit", base, ask, 1, json.dumps(res)))
+        except audit_mod.AuditUnavailable as e:
+            err = f"Intent audit could not run: {e}"
+    if res is None:
+        row = con.execute("SELECT result FROM audits WHERE session_id=? AND ok=1 ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        if row:
+            res = json.loads(row["result"])
+    data = report.build_data(s, ev, turns, prov, diff, res, err)
+    Path(a.out).write_text(report.render_data(data), encoding="utf-8")
     print(f"wrote {a.out}")
     return 0
 
@@ -144,7 +154,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("provenance"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_prov)
     p = sub.add_parser("audit"); p.add_argument("session"); p.add_argument("--ask"); p.add_argument("--base"); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_audit)
     p = sub.add_parser("check"); p.add_argument("--repo", default="."); p.add_argument("--base", default="HEAD"); p.add_argument("--ask", required=True); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_check)
-    p = sub.add_parser("report"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--out", default="agentbox-report.html"); p.set_defaults(f=cmd_report)
+    p = sub.add_parser("report"); p.add_argument("session"); p.add_argument("--base"); p.add_argument("--out", default="agentbox-report.html"); p.add_argument("--audit", action="store_true", help="run the intent audit first"); p.add_argument("--retrieval", default="auto"); p.set_defaults(f=cmd_report)
     p = sub.add_parser("payloads"); p.add_argument("--session"); p.add_argument("--limit", type=int, default=20); p.add_argument("--width", type=int, default=400); p.set_defaults(f=cmd_payloads)
     a = ap.parse_args(argv)
     try:
