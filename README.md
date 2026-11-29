@@ -110,3 +110,6 @@ Recording Claude Code sessions is a crowded space (Panopticon, Gryph, Aftcast, a
 
 ## Not built
 Experiment mode (which prompt or model change caused a regression; needs repeated runs and statistics), real-session numbers on larger codebases and other models, real sessions recorded from Codex CLI, Gemini CLI and Cursor.
+
+## Licence
+MIT, see [LICENSE](LICENSE).

@@ -1,6 +1,7 @@
 [project]
 name = "agentbox"
 version = "0.6.1"
+license = { text = "MIT" }
 description = "Local-first flight recorder and auditor for coding-agent sessions (Claude Code hooks)."
 requires-python = ">=3.10"
 dependencies = []
