@@ -14,7 +14,7 @@ import time
 
 def main() -> None:
     t0 = time.perf_counter()
-    raw = sys.stdin.read()
+    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     try:
         payload = json.loads(raw) if raw.strip() else None
         ok = True

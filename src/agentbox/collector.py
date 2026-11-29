@@ -125,11 +125,18 @@ def record(payload: dict, home=None, now: float | None = None, attempts: int = 6
         con.close()
 
 
+def _read_stdin() -> str:
+    """Hook payloads are UTF-8 JSON. `sys.stdin.read()` would decode with the locale encoding instead
+    (cp1252 on Windows), which raised on characters such as CJK text and silently dropped the whole event."""
+    raw = sys.stdin.buffer.read()
+    return raw.decode("utf-8", errors="replace").lstrip("\ufeff")
+
+
 def main(argv=None) -> int:
     try:
         argv = sys.argv[1:] if argv is None else argv
         agent = argv[argv.index("--agent") + 1] if "--agent" in argv[:-1] else None
-        data = sys.stdin.read()
+        data = _read_stdin()
         payload = json.loads(data) if data.strip() else {}
         if isinstance(payload, dict):
             record(payload, agent=agent)

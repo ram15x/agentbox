@@ -2,6 +2,9 @@
 
 All dates 2026-11-29. Each version was driven by something measured; the reason is in brackets.
 
+## 0.6.1
+- **Fixed silent event loss on Windows.** The hook read its input through the system text codec (cp1252), not UTF-8. Any payload containing text that codec cannot decode, for example CJK characters in a file the agent edited, raised an error that the fail-open handler swallowed, so the event was never stored. [Found by the open-source benchmark: one session scored 12 of 37 lines, because both of the main agent's edits to a test file were dropped. The 12 practice repos were pure ASCII, so the first benchmark never hit it.] Regression test added; the same fix applied to the capture and truth-recorder scripts.
+
 ## 0.6.0
 - **Experiment mode** (`agentbox experiment run SPEC.json`): repeat a task per variant (model, flags, prompt wording, agent) in fresh clones, judge each run with a check command, compare with Wilson intervals, Fisher's exact test and permutation tests (verified equal to SciPy). Report page with strip plots and links to every run.
 - **Harder real benchmark**: an open-source suite on pallets/itsdangerous 2.2.0 (parallel edits, a subagent, a long session with a person's edit), a real-agent smoke test, and a real model-comparison experiment.

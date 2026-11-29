@@ -41,7 +41,7 @@ def git(work, *a):
 
 
 def main():
-    p = json.loads(sys.stdin.read() or "{}")
+    p = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
     ev = p.get("hook_event_name")
     work = p.get("cwd") or ""
     if ev not in LABELS or not os.path.isdir(os.path.join(work, ".git-truth")):

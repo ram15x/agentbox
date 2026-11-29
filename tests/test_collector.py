@@ -184,3 +184,30 @@ def test_resolve_last(repo, tmp_path):
     collector.record({"session_id": "old", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home, now=1)
     collector.record({"session_id": "new", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home, now=2)
     assert resolve_session(connect(home), "last") == "new"
+
+
+def test_payload_with_text_the_locale_cannot_decode_is_still_recorded(tmp_path):
+    """Found by the open-source benchmark: Edit payloads carry the whole original file, and a byte such
+    as 0x90 (inside UTF-8 CJK text) is undefined in Windows' cp1252. Reading stdin through the locale
+    codec raised, the fail-open handler swallowed it, and the event was silently lost."""
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "session_id": "s-utf8",
+        "tool_name": "Edit",
+        "tool_use_id": "t1",
+        "cwd": str(tmp_path),
+        "tool_input": {"file_path": "a.py"},
+        "tool_response": {"originalFile": '("無限", False), ("mañana", False)'},
+    }
+    env = {**os.environ, "AGENTBOX_HOME": str(tmp_path / "h"), "PYTHONIOENCODING": "cp1252"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    r = subprocess.run(
+        [sys.executable, "-m", "agentbox", "hook"],
+        input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        env=env,
+        capture_output=True,
+        timeout=30,
+    )
+    assert r.returncode == 0 and r.stdout == b""
+    db = connect(tmp_path / "h")
+    assert db.execute("SELECT COUNT(*) FROM events WHERE tool_name='Edit'").fetchone()[0] == 1
