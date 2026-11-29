@@ -10,7 +10,7 @@ Everything stays on your machine (SQLite in `~/.agentbox`). Standard library onl
 
 ## Status: first slice, not validated on real sessions
 - 19 tests pass. Payload field names verified against 2 real Claude Code sessions (`docs/RAW_PAYLOADS.md`).
-- The PR Intent Audit adapter is written but **not yet run end to end**.
+- PR Intent Audit adapter ran end to end once on a real repo with a real LLM judge: 4/4 requirement verdicts correct, including a planted missing one (`docs/EVIDENCE.md`).
 
 ## Quick start (use a scratch repo, not a real one)
 ```

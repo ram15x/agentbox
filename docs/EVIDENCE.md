@@ -23,3 +23,10 @@ Method v1 (`provenance.py`, kept as the baseline): attribute each added line to 
 
 **Real payload facts** (Claude Code 2.1.332, `docs/RAW_PAYLOADS.md`): agents sometimes write files with Bash heredocs instead of Edit/Write; Edit/Write responses carry `structuredPatch`; hooks fire in `claude -p` mode.
 
+
+### Intent audit, end to end (2026-11-29, owner's machine, real LLM judge)
+`agentbox check --repo ../agentbox-scratch --base fbe39ca --ask examples/scratch_ask.txt` -> 4 requirements:
+- "Run the tests, fix the failing one": unclear (correct: a diff cannot prove tests were run)
+- "Add truncate_words": done (correct) / "Add a test for it": done (correct)
+- "Add a README section" (planted, never done): missing (correct)
+- Overall `PR verdict: done` despite one missing requirement. That aggregate comes from pr-intent-audit, not AgentBox; flagged there. n=1 run: shows the integration works, not accuracy.

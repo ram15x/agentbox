@@ -43,3 +43,4 @@
 - Bug found: only pr-audit's CLI loaded its .env, so via the adapter the LLM judge would never see keys. Runner now calls load_env(root/.env). Test added.
 - Added `agentbox check --repo --base --ask` (audit without a recorded session).
 - Real LLM run must happen on the owner's machine (container cannot reach Groq/Gemini).
+- E2E run with real judge: 4/4 requirement verdicts correct; pr-audit's aggregate said 'done' with one requirement missing -> reported to the PR Intent Audit work.
