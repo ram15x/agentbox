@@ -1,6 +1,6 @@
 # AgentBox
 
-A local flight recorder and auditor for coding-agent sessions: **Claude Code, Codex CLI, Gemini CLI and Cursor**. It answers two questions about what an agent did:
+A local flight recorder and auditor for coding-agent sessions. Built and measured on **Claude Code**; adapters for Codex CLI, Gemini CLI and Cursor exist but have not been tried on real sessions (see the table below). It answers two questions about what an agent did:
 
 1. **Which prompt and which tool call wrote each line of the final diff?** (line-level provenance)
 2. **Did the change do what was asked?** (per-requirement verdicts from PR Intent Audit, a separate project of mine, called through an adapter)
@@ -48,15 +48,15 @@ Did a prompt change, a model switch or another agent make things better or worse
 | Claim | Evidence | Strength |
 |---|---|---|
 | Hook payload fields are read correctly | real Claude Code 2.1.332 sessions captured (`docs/RAW_PAYLOADS.md`) | real, n=3 sessions |
-| Provenance is accurate on real sessions | 12 real Claude Code sessions, ground truth from git blame over per-call shadow commits (`bench/realbench`): v0.2 77% of lines, v0.3 **148/148 lines, 12/12 sessions** | real, but one model, one practice repo, small n (below) |
+| Provenance is accurate on real sessions | 12 real Claude Code sessions, ground truth from git blame over per-call shadow commits (`bench/realbench`): v0.2 77% of lines, v0.3 **148/148 lines, 12/12 sessions**; v0.6.1 on an open-source repo **96/96 lines, 5/5 sessions** | real, but one model (Claude Code), two codebases, small n (below) |
 | Provenance holds up in hard cases | 900 simulated sessions with known answers (`docs/EVIDENCE.md`) | simulation I wrote |
 | Provenance works on real payloads | 3 real sessions: all 25 agent-written lines attributed; 24 hand-edited settings lines correctly flagged as not written by the agent | plumbing check, not an accuracy rate |
 | Intent audit integration works | 1 real run with a real LLM judge: 4/4 requirement verdicts correct, incl. a planted missing one | n=1 |
 | No events lost when hooks fire in parallel | measured: 120 hook processes at once, 120/120 stored (before the fix: 3 of 80 lost); CI runs 30 at once | measured + regression test |
 | Old reports do not change when the repo changes later | end-of-session snapshots; test edits the repo after a session and checks the report | tested in CI |
-| The collector never breaks the agent | bad input, unwritable store, import failure: exit 0, no output | tested in CI |
+| The collector never breaks the agent, and says when it failed | bad input, unwritable store, import failure: exit 0, no output; failures are logged and shown by `doctor` | tested in CI |
 | Works with Codex CLI, Gemini CLI and Cursor | adapters written from each tool's hook documentation; tested with payloads in the documented shape, including attribution of their edit tools through state snapshots | **not yet verified with real sessions of those agents** |
-| Works on Windows and Linux | CI on both, Python 3.10 and 3.12; 25 live Claude Code sessions recorded end to end on Windows (1 by hand, 24 in the benchmark) | real |
+| Works on Windows and Linux | CI on both, Python 3.10 and 3.12; about 30 live Claude Code sessions recorded end to end on Windows (benchmarks and smoke tests) | real |
 
 Hook overhead per tool call with HTTP hooks (`install-hooks --http`, Claude Code): **3.1 ms** on Linux (7.9 ms with a state snapshot). With command hooks: **144 ms on Windows** (owner's laptop, Python 3.12, measured by `agentbox doctor`, including the shell it starts from), **38 ms on Linux** (container, Python 3.13; Python start-up alone is 17 ms). A session's first event also reads git: 251 ms on Windows. Since v0.3, Bash and other file-changing calls also take a state snapshot (one `git diff`; Linux 63 ms instead of 38 ms; off with `AGENTBOX_STATE_SNAPSHOTS=0`). Most of the Windows cost is starting Python itself. `agentbox doctor` measures it on your machine.
 
@@ -98,7 +98,7 @@ Benchmark (`bench/planted.py`, 100 simulated sessions per category, seed 7; shar
 
 The simulator and v2 were written by the same person, so friendly categories score well partly by construction; the adversarial rows are the informative ones. Session-level numbers, Wilson CIs and known failure modes: `docs/EVIDENCE.md`. Reproduce: `python bench/planted.py --n 100 --seed 7`.
 
-Real use found what the simulator had missed, three times: agents write files with Bash heredocs (including appends, sometimes inside a command that "fails"), and Windows can name one folder two ways (`RUNNER~1` vs `runneradmin`). All three are handled and tested now. More real sessions will likely find more.
+Real use found what the simulator had missed, four times: agents write files with Bash heredocs (including appends, sometimes inside a command that "fails"), Windows can name one folder two ways (`RUNNER~1` vs `runneradmin`), and a Windows hook that read its input as cp1252 silently dropped events containing non-ASCII text. All are handled and tested now. More real sessions will likely find more.
 
 ## Privacy
 - Regex redaction runs before anything is stored (API keys, tokens, private keys, `*_KEY=` assignments, JSON secret fields). It is best-effort, **not a guarantee**.
