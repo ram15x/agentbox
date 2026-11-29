@@ -1,6 +1,6 @@
 [project]
 name = "agentbox"
-version = "0.5.0"
+version = "0.6.0"
 description = "Local-first flight recorder and auditor for coding-agent sessions (Claude Code hooks)."
 requires-python = ">=3.10"
 dependencies = []
@@ -23,7 +23,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 
 [tool.setuptools.package-data]
-agentbox = ["report_template.html", "dashboard_template.html"]
+agentbox = ["report_template.html", "dashboard_template.html", "experiment_template.html"]
 
 [tool.ruff]
 line-length = 120

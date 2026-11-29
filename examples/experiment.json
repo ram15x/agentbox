@@ -1,0 +1,12 @@
+{
+  "name": "Does asking for tests first change the outcome?",
+  "repo": ".",
+  "task": "Add input validation to Inventory.sell: raise ValueError if n <= 0 or if there is not enough stock.",
+  "check": "python -m pytest -q",
+  "runs": 5,
+  "timeout": 600,
+  "variants": [
+    {"name": "plain", "agent": "claude"},
+    {"name": "tests-first", "agent": "claude", "prompt_prefix": "Write the failing tests first, then the code. "}
+  ]
+}

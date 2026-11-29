@@ -35,10 +35,14 @@ agentbox serve                                  # dashboard at http://127.0.0.1:
 | `sessions`, `show`, `provenance` | Terminal views. `provenance --json` for scripts. |
 | `report SESSION [--audit]` | One session's report (`last` = newest). `--audit` runs the intent check first. |
 | `audit SESSION` / `check --repo --base --ask` | Intent audit of a session, or of any repo state against a list of requirements. |
-| `payloads` | Raw (redacted) hook events, for checking what Claude Code sends. |
+| `experiment run SPEC.json` | Run one task many times per variant (model, flags, prompt wording, even a different agent), judge each run with a check command, and compare with statistics. |
+| `payloads` | Raw (redacted) hook events, for checking what the agent sends. |
 | `purge SESSION \| --older-than DAYS \| --all --yes` | Delete recordings permanently. |
 
 Intent audit setup: set `AGENTBOX_PR_AUDIT` to a pr-intent-audit checkout and `AGENTBOX_PR_AUDIT_PYTHON` to its virtualenv's Python; API keys are read from that project's `.env`. The dashboard never runs the audit, because the audit sends code to an LLM provider; it stays an explicit command.
+
+## Experiment mode
+Did a prompt change, a model switch or another agent make things better or worse? `agentbox experiment run examples/experiment.json` runs the same task N times per variant, each in a fresh clone recorded by AgentBox, then runs your check (for example the test suite). The result page shows every run as a dot, pass rates with Wilson 95% intervals, Fisher's exact test for pass/fail and a permutation test for duration, tool calls, failed calls and lines changed, with a plain-language verdict and a link to every run's session report. Agent outputs vary run to run, so a single run proves little; the page says so when the sample is too small to tell variants apart. The statistics are checked against SciPy in the tests.
 
 ## What is actually shown (and what is not)
 | Claim | Evidence | Strength |

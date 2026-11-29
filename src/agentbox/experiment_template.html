@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentBox experiment</title>
+<style>
+:root{
+  --bg:#0F1419; --panel:#141A20; --raise:#1A222A; --line:#25303A; --line2:#33414D;
+  --ink:#E2E8EE; --ink2:#AAB6C2; --mute:#73818F; --flag:#FF6A2B; --ok:#5BD69A;
+  --sans:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI","IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --disp:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI","IBM Plex Sans",system-ui,sans-serif;
+  --mono:"Cascadia Code","Cascadia Mono","JetBrains Mono","SF Mono",Consolas,ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:#8FC3FF}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 32px 64px}
+.top{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:13px}
+.mark{display:inline-flex;align-items:center;gap:9px;color:var(--ink2);font-weight:600}
+.mark i{width:14px;height:14px;border-radius:3px;background:var(--flag);box-shadow:0 0 0 3px rgba(255,106,43,.18);display:inline-block}
+h1{font:600 clamp(24px,2.6vw,34px)/1.2 var(--disp);letter-spacing:-.018em;margin:22px 0 8px}
+.task{color:var(--ink2);max-width:80ch;margin:0}
+.task code{font-family:var(--mono);font-size:13px;color:var(--ink2);background:var(--raise);padding:1px 6px;border-radius:5px}
+.verdict{margin-top:22px;padding:14px 16px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);font-size:15px}
+.verdict b{font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:22px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{font:600 14.5px/1.3 var(--sans);margin:0 0 10px;display:flex;align-items:baseline;gap:8px}
+.card h2 small{color:var(--mute);font-weight:400;font-size:12.5px;margin-left:auto}
+svg.strip{display:block;width:100%;height:auto;overflow:visible}
+.strip text{fill:var(--mute);font:11.5px var(--mono)}
+.strip .lbl{fill:var(--ink2);font:600 12.5px var(--sans)}
+.strip .ax{stroke:var(--line2)}
+.strip .med{stroke:var(--ink);stroke-width:2}
+.strip circle{stroke:var(--bg);stroke-width:1.5;cursor:pointer}
+.strip circle:hover{stroke:#fff}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}
+td.num{font-family:var(--mono);font-size:12.5px;text-align:right}
+th.num{text-align:right}
+.pass{color:var(--ok);font-weight:600}.fail{color:var(--flag);font-weight:600}
+.sec{margin-top:26px}
+.sec>h2{font:600 16px/1.3 var(--sans);margin:0 0 10px}
+.note{color:var(--mute);font-size:13px;margin-top:10px;max-width:80ch}
+footer{margin-top:36px;color:var(--mute);font-size:12.5px}
+@media (max-width:700px){.wrap{padding:20px 16px 48px}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function(){
+"use strict";
+var D = JSON.parse(document.getElementById("data").textContent);
+var R = D.results, S = D.summary, spec = R.spec, runs = R.runs;
+var COL = ["#6CB4EE","#B39DF2","#74D3AE","#F28DB2","#D9C27E","#4FC1C9"];
+var names = spec.variants.map(function(v){ return v.name; });
+function col(n){ return COL[names.indexOf(n) % COL.length]; }
+function el(t,c,x){ var e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; }
+function pct(x){ return Math.round(x*100)+"%"; }
+var NS="http://www.w3.org/2000/svg"; function sv(t,a){ var e=document.createElementNS(NS,t); for (var k in a) e.setAttribute(k,a[k]); return e; }
+var app = document.getElementById("app");
+var top = el("div","top"); var mk = el("span","mark"); mk.appendChild(el("i")); mk.appendChild(document.createTextNode("AgentBox experiment")); top.appendChild(mk); app.appendChild(top);
+app.appendChild(el("h1",null, spec.name || "Experiment"));
+var task = el("p","task"); task.appendChild(document.createTextNode((Array.isArray(spec.task)? spec.task.join("  /  ") : spec.task)+"  ")); if (spec.check){ task.appendChild(document.createTextNode("Judged by ")); var ck = el("code",null, spec.check.length > 90 ? spec.check.slice(0,88)+" ..." : spec.check); ck.title = spec.check; task.appendChild(ck); task.appendChild(document.createTextNode(", "+(spec.runs||5)+" runs per variant.")); }
+app.appendChild(task);
+
+/* plain-language verdict for the first comparison */
+var c0 = S.comparisons[0];
+if (c0){
+  var A = S.variants[c0.a], B = S.variants[c0.b], v = el("div","verdict");
+  var better = A.passed/Math.max(A.judged,1) >= B.passed/Math.max(B.judged,1) ? c0.a : c0.b;
+  var p = c0.pass_p;
+  v.appendChild(el("b",null, c0.a+" passed "+A.passed+"/"+A.judged+", "+c0.b+" passed "+B.passed+"/"+B.judged+". "));
+  v.appendChild(document.createTextNode(p == null ? "No check command, so no pass rate." :
+    (p < 0.05 ? "That difference is unlikely to be chance (Fisher exact p = "+p.toFixed(3)+"): "+better+" does better on this task." :
+     "With this many runs the difference could be chance (Fisher exact p = "+p.toFixed(3)+"). More runs would be needed to tell them apart.")));
+  app.appendChild(v);
+}
+
+/* strip plots: every run is a dot */
+var grid = el("div","grid"); app.appendChild(grid);
+function strip(title, key, unit, pkey){
+  var card = el("section","card"); var h = el("h2",null,title);
+  if (c0 && pkey) h.appendChild(el("small",null,"p = "+(pkey==="pass" ? (c0.pass_p==null?"-":c0.pass_p.toFixed(3)) : c0.metric_p[key].toFixed(3))));
+  card.appendChild(h);
+  var vals = runs.map(function(r){ return key==="pass" ? (r.passed?1:0) : r[key]; }).filter(function(x){ return x!=null; });
+  var mx = Math.max(1, Math.max.apply(null, vals.concat([1]))), W = 320, rowH = 30, H = names.length*rowH + 26, L = 74, Rr = 12;
+  var svg = sv("svg",{"class":"strip",viewBox:"0 0 "+W+" "+H,role:"img","aria-label":title});
+  function x(v){ return L + (W-L-Rr) * (key==="pass" ? v : v/mx); }
+  svg.appendChild(sv("line",{x1:L,x2:W-Rr,y1:H-20,y2:H-20,"class":"ax"}));
+  var t0 = sv("text",{x:L,y:H-6}); t0.textContent = key==="pass" ? "fail" : "0"; svg.appendChild(t0);
+  var t1 = sv("text",{x:W-Rr,y:H-6,"text-anchor":"end"}); t1.textContent = key==="pass" ? "pass" : (Math.round(mx*10)/10)+(unit||""); svg.appendChild(t1);
+  names.forEach(function(n, i){
+    var y = 14 + i*rowH, lab = sv("text",{x:0,y:y+4,"class":"lbl"}); lab.textContent = n; svg.appendChild(lab);
+    var rs = runs.filter(function(r){ return r.variant===n && (key==="pass" ? r.passed!=null : r[key]!=null); });
+    rs.forEach(function(r, j){
+      var v = key==="pass" ? (r.passed?1:0) : r[key];
+      var cx = key==="pass" ? (v ? x(1) - j*10 - 6 : x(0) + j*10 + 6) : x(v), cy = y + (key==="pass" ? 0 : ((j%3)-1)*5);
+      var c = sv("circle",{cx:cx,cy:cy,r:5.5,fill: key==="pass" ? (r.passed?"#5BD69A":"#FF6A2B") : col(n), "fill-opacity": .85});
+      var tt = sv("title",{}); tt.textContent = n+" run "+r.run+": "+(key==="pass" ? (r.passed?"passed":"failed") : v+(unit||"")); c.appendChild(tt);
+      if (r.sessions && r.sessions.length){ c.addEventListener("click", function(){ location.href = "s/"+encodeURIComponent(r.sessions[r.sessions.length-1])+".html"; }); }
+      svg.appendChild(c);
+    });
+    var med = S.variants[n].medians[key];
+    if (key!=="pass" && med!=null){ svg.appendChild(sv("line",{x1:x(med),x2:x(med),y1:y-9,y2:y+9,"class":"med"})); }
+  });
+  card.appendChild(svg); grid.appendChild(card);
+}
+strip("Check passed","pass","", "pass");
+D.metrics.forEach(function(m){ strip(m[1], m[0], m[0]==="seconds"?" s":"", true); });
+
+/* runs table */
+var sec = el("section","sec"); sec.appendChild(el("h2",null,"Every run"));
+var tb = el("table"); var hr = el("tr"); ["Variant","Run","Check","Status"].forEach(function(h){ hr.appendChild(el("th",null,h)); });
+D.metrics.forEach(function(m){ hr.appendChild(el("th","num",m[1])); }); hr.appendChild(el("th",null,"Report")); tb.appendChild(hr);
+runs.forEach(function(r){
+  var tr = el("tr"); tr.appendChild(el("td",null,r.variant)); tr.appendChild(el("td","num",String(r.run)));
+  tr.appendChild(el("td", r.passed==null?null:(r.passed?"pass":"fail"), r.passed==null?"-":(r.passed?"pass":"fail")));
+  tr.appendChild(el("td",null,r.status + (r.recorded===false?" (not recorded)":"")));
+  D.metrics.forEach(function(m){ tr.appendChild(el("td","num", r[m[0]]==null?"-":String(r[m[0]]))); });
+  var td = el("td"); if (r.sessions && r.sessions.length){ var a = el("a",null,"open"); a.href = "s/"+encodeURIComponent(r.sessions[r.sessions.length-1])+".html"; td.appendChild(a); } else td.textContent="-";
+  tr.appendChild(td); tb.appendChild(tr);
+});
+sec.appendChild(tb);
+sec.appendChild(el("p","note","p-values: Fisher's exact test for pass/fail and a two-sided permutation test on the mean for the other measures, between the first two variants. A p-value above 0.05 means no evidence of a difference, not evidence of no difference; with a handful of runs only large effects show up. Medians are marked with a vertical line."));
+app.appendChild(sec);
+app.appendChild(el("footer",null,"Generated by AgentBox. Every run was recorded locally; click a dot or 'open' for that run's full session report."));
+})();
+</script>
+</body>
+</html>

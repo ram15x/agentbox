@@ -210,6 +210,23 @@ def cmd_export(a):
     return 0
 
 
+def cmd_experiment(a):
+    from .experiment import run_experiment, write_report
+
+    if a.action == "report":
+        results = json.loads((Path(a.target) / "experiment.json").read_text(encoding="utf-8"))
+        print(f"wrote {write_report(results, Path(a.target))}")
+        return 0
+    spec = json.loads(Path(a.target).read_text(encoding="utf-8"))
+    if a.runs:
+        spec["runs"] = a.runs
+    out = Path(a.out or f"agentbox-experiment-{time.strftime('%Y%m%d-%H%M%S')}").resolve()
+    overrides = dict(x.split("=", 1) for x in (a.exe or []))
+    run_experiment(spec, out, overrides)
+    print(f"\nResults: {out / 'experiment.md'}\nReport:  {out / 'index.html'}")
+    return 0
+
+
 def cmd_payloads(a):
     con = connect()
     q = (
@@ -326,6 +343,18 @@ def main(argv=None) -> int:
     p.add_argument("--no-open", action="store_true", help="do not open a browser")
     p = add("export", cmd_export, "Write the dashboard and every session report as static HTML")
     p.add_argument("--out", default="agentbox-site")
+    p = add(
+        "experiment",
+        cmd_experiment,
+        "Run a task many times per variant (model, flags, prompt) and compare with statistics",
+    )
+    p.add_argument(
+        "action", choices=["run", "report"], help="run SPEC.json, or rebuild the report of an experiment folder"
+    )
+    p.add_argument("target", help="spec file (run) or experiment folder (report)")
+    p.add_argument("--out", help="output folder (default: agentbox-experiment-<time>)")
+    p.add_argument("--runs", type=int, help="override runs per variant")
+    p.add_argument("--exe", action="append", metavar="VARIANT=PATH", help="use this agent executable for a variant")
     p = add("payloads", cmd_payloads, "Print raw (redacted) hook events")
     p.add_argument("--session")
     p.add_argument("--limit", type=int, default=20)
