@@ -25,12 +25,15 @@ def fisher_exact(a: int, b: int, c: int, d: int) -> float:
     r1, r2, c1 = a + b, c + d, a + c
     n = r1 + r2
 
-    def prob(x: int) -> float:
-        return math.comb(r1, x) * math.comb(r2, c1 - x) / math.comb(n, c1)
+    def weight(x: int) -> int:  # integer numerator of the hypergeometric probability
+        return math.comb(r1, x) * math.comb(r2, c1 - x)
 
     lo, hi = max(0, c1 - r2), min(r1, c1)
-    p_obs = prob(a)
-    return min(1.0, sum(prob(x) for x in range(lo, hi + 1) if prob(x) <= p_obs * (1 + 1e-9)))
+    w_obs = weight(a)
+    # Exact integer arithmetic, divided once: the result is the same on every Python version
+    # (float sum() changed behaviour in 3.12, which made 1.0 come out as 0.9999999999999999 on 3.10).
+    total = sum(weight(x) for x in range(lo, hi + 1) if weight(x) <= w_obs)
+    return min(1.0, total / math.comb(n, c1))
 
 
 def permutation_test(x: Sequence[float], y: Sequence[float], rounds: int = 20000, seed: int = 0) -> float:

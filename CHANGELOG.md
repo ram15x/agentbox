@@ -8,6 +8,7 @@ All dates 2026-11-29. Each version was driven by something measured; the reason 
 - MIT licence.
 
 ## 0.6.1
+- Fisher's exact test now uses exact integer arithmetic. On Python 3.10 a p-value that should be exactly 1 came out as 0.9999999999999999 (float `sum()` changed in 3.12), which failed the 3.10 CI jobs from v0.6.0 on. I had only run the tests on 3.13 locally.
 - Experiment report states the real number of runs (it always said 5).
 - **Fixed silent event loss on Windows.** The hook read its input through the system text codec (cp1252), not UTF-8. Any payload containing text that codec cannot decode, for example CJK characters in a file the agent edited, raised an error that the fail-open handler swallowed, so the event was never stored. [Found by the open-source benchmark: one session scored 12 of 37 lines, because both of the main agent's edits to a test file were dropped. The 12 practice repos were pure ASCII, so the first benchmark never hit it.] Regression test added; the same fix applied to the capture and truth-recorder scripts.
 
