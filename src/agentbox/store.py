@@ -66,6 +66,11 @@ def connect(home: Path | None = None) -> sqlite3.Connection:
 
 
 def resolve_session(con: sqlite3.Connection, prefix: str) -> str:
+    if prefix == "last":
+        row = con.execute("SELECT session_id FROM sessions ORDER BY start_ts DESC LIMIT 1").fetchone()
+        if row is None:
+            raise KeyError("no sessions recorded yet")
+        return row["session_id"]
     rows = con.execute("SELECT session_id FROM sessions WHERE session_id LIKE ? ORDER BY start_ts DESC",
                        (prefix + "%",)).fetchall()
     if not rows:

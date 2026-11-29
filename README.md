@@ -27,7 +27,7 @@ agentbox install-hooks --project path/to/scratch-repo   # prints/writes .claude/
 agentbox sessions
 agentbox show <session-prefix>
 agentbox provenance <session-prefix>
-agentbox report <session-prefix> --out report.html
+agentbox report <session-prefix | last> --out report.html
 agentbox payloads --limit 10          # raw (redacted) events, to check fields
 ```
 Intent audit: set `AGENTBOX_PR_AUDIT=<path to pr-intent-audit>` and `AGENTBOX_PR_AUDIT_PYTHON=<its .venv python>`; keys are read from that project's `.env`. Then `agentbox audit <session>` (uses the session's prompts as the ask), or audit any repo state directly:

@@ -312,3 +312,11 @@ def test_hook_shim_records_silently(tmp_path):
                        text=True, capture_output=True, env={"AGENTBOX_HOME": str(home), "PATH": "/usr/bin:/bin"})
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
     assert connect(home).execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
+
+
+def test_resolve_last(repo, tmp_path):
+    from agentbox.store import resolve_session
+    home = tmp_path / "h"
+    collector.record({"session_id": "old", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home, now=1)
+    collector.record({"session_id": "new", "hook_event_name": "SessionStart", "cwd": str(repo)}, home=home, now=2)
+    assert resolve_session(connect(home), "last") == "new"
