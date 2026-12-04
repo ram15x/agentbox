@@ -95,6 +95,17 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             con.close()
 
+    def _reject(self, code, body=""):
+        """Refuse a POST. Read the (small) request body first: closing a socket that still has unread data
+        makes Windows reset the connection, and the client then sees an abort instead of the status code."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= 65_536:
+                self.rfile.read(n)
+        except Exception:
+            pass
+        return self._send(code, body, "text/plain")
+
     def do_POST(self):  # noqa: N802
         """Hook events from coding agents (HTTP hooks): POST /hook/<agent>.
         Requires the custom header X-AgentBox, which a web page cannot send to this server without a
@@ -103,15 +114,15 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         m = re.match(r"^/hook(?:/(claude|codex|gemini|cursor))?$", path)
         if host not in self.allowed_hosts:
-            return self._send(403, "", "text/plain")
+            return self._reject(403)
         if not m:
-            return self._send(405, "Read-only. Hook events go to POST /hook/<agent>.", "text/plain")
+            return self._reject(405, "Read-only. Hook events go to POST /hook/<agent>.")
         if self.headers.get("X-AgentBox") != "1":
-            return self._send(403, "", "text/plain")
+            return self._reject(403)
         try:
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > 8_000_000:
-                return self._send(413 if n else 400, "", "text/plain")
+                return self._reject(413 if n else 400)
             payload = json.loads(self.rfile.read(n).decode("utf-8"))
             if not isinstance(payload, dict):
                 return self._send(400, "", "text/plain")
